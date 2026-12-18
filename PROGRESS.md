@@ -1,0 +1,44 @@
+# Progress
+
+## Current phase: P0 – Scaffold & loop
+
+### Done
+- Cargo workspace with `pl-domain`, `pl-store`, `pl-sync`, `pl-auth`, `pl-reports` and the Tauri 2 app.
+- `pl-domain`: UUIDv7 ids, `Money` (rust_decimal, TEXT in SQLite, JSON string like Prisma), `Role` enum matching Prisma.
+- `pl-store`: SQLite with WAL, foreign keys, busy timeout; `rusqlite_migration`; v1 schema = `outbox` + `sync_state`.
+- `pl-sync`: retry backoff (1 s → 5 min cap, jitter).
+- Tauri app opens a window, opens the local DB in the app-data folder, writes rolling logs, exposes `app_info`.
+- UI: Vite + React + TS + Tailwind 4 with the web's `globals.css` tokens; types generated from Rust by ts-rs.
+- `scripts/check.ps1`, `scripts/build.ps1` (NSIS + MSI), CI workflow for Windows.
+
+### Next (P1 – server sync foundation) — blocked on a decision, see Questions
+- Migrations: `sync_version_seq` + `syncVersion` triggers, `sync_tombstones`, `sync_mutations`, `device_refresh_tokens`.
+- `/api/desktop/health`, `auth/{login,refresh,logout}`, `sync/{push,pull,bootstrap}`; `/api/licenses/device/activate`.
+- Ed25519 license blob; per-role table/column allow-list; Vitest coverage.
+
+### Conventions decided
+- Timestamps in SQLite: UTC RFC 3339 TEXT with milliseconds (`2026-12-14T09:30:00.000Z`), so they sort as text.
+- Outbox order is the local `seq` column (AUTOINCREMENT), never a clock.
+
+## Known issues
+- Installer is unsigned until a code-signing certificate exists (P7).
+- One local database for now; one SQLite file per account arrives with login in P2.
+
+## Prompt vs code (found during P0)
+- **Location:** the prompt puts the app in `poultry-pms/desktop/`. The owner chose `hosting_pfms/desktop/`
+  (its own git repo next to the web app), so the web repo needs no tsconfig/ESLint/Vitest/Vercel exclusions,
+  and the CI workflow lives here, not in `poultry-pms/.github`.
+- `/api/licenses/device/activate`: the folder `src/app/api/licenses/device/` exists but is **empty** — build it in P1.
+- `graceRescueUsedAt` exists in the schema but **no code in `src/` reads or writes it**; offline grace rules
+  must come from what `licenses.ts` / `billing/access.ts` actually do.
+- Soft-deleted tables carry **both** `isDeleted` (`is_deleted`) and `deletedAt` (`deleted_at`), except `DeleteLog`
+  (only `deletedAt`). Desktop reads will filter on `deleted_at IS NULL` as the prompt says, and sync both columns.
+- No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
+
+## Questions for the owner
+- **Server side of sync.** The owner said this project builds only the desktop app and uses the web app
+  (`poultry-pms`) as the blueprint, so the web repo is not being changed. The prompt's P1 (migrations,
+  `/api/desktop/*` endpoints, Ed25519 license blob) lives in the web app. Options: (a) allow those additive
+  web changes after all; (b) host the sync API somewhere else (e.g. Supabase RPCs / edge functions, which
+  touches the shared production database); (c) desktop stays local-only until decided.
+  P2 (local SQLite, offline login, Houses/Flocks screens) can start without this; sync cannot.

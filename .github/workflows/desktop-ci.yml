@@ -1,0 +1,37 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    name: fmt · clippy · test · ui build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml selects the pinned version and components.
+      - name: Rust toolchain
+        run: rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        run: npm --prefix ui ci
+
+      # The web app is a separate repository; its own CI covers it.
+      - name: Check
+        shell: pwsh
+        run: ./scripts/check.ps1 -SkipWeb
+
+      - name: Build installer
+        shell: pwsh
+        run: ./scripts/build.ps1 -TauriArgs '--bundles','nsis'

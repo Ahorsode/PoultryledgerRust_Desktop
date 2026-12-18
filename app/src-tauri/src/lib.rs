@@ -1,0 +1,45 @@
+//! Tauri shell. The only crate that knows about Tauri: it owns the runtime,
+//! opens the local store, and turns commands into calls on the `pl-*` crates.
+
+mod commands;
+mod logging;
+
+use std::sync::Mutex;
+
+use anyhow::Context;
+use tauri::Manager;
+
+pub struct AppState {
+    pub store: Mutex<pl_store::Store>,
+    pub data_dir: std::path::PathBuf,
+}
+
+/// File name of the local database inside the app data folder. P2 moves to
+/// one database per signed-in account.
+const DB_FILE: &str = "poultry-ledger.sqlite";
+
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .context("resolving the app data folder")?;
+            std::fs::create_dir_all(&data_dir)
+                .with_context(|| format!("creating {}", data_dir.display()))?;
+            let guard = logging::init(&data_dir.join("logs"));
+            app.manage(guard);
+
+            let store = pl_store::Store::open(&data_dir.join(DB_FILE))
+                .context("opening the local database")?;
+            tracing::info!(dir = %data_dir.display(), "local database ready");
+            app.manage(AppState {
+                store: Mutex::new(store),
+                data_dir,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![commands::app_info])
+        .run(tauri::generate_context!())
+        .expect("error while running Poultry Ledger");
+}

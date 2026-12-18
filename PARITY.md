@@ -1,0 +1,59 @@
+# Web → desktop parity
+
+**Last ported web commit:** `4ef981a` (poultry-pms `main`, 2026-12-14)
+
+Status values: `todo` · `in progress` · `done` · `n/a` (with a reason).
+To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, then update the rows and the hash above.
+
+## Screens (`src/app/dashboard/**`)
+
+| Web route | Phase | Web commit | Desktop | Notes |
+|---|---|---|---|---|
+| `/dashboard` (executive dashboard) | P5 | 4ef981a | todo | |
+| `/dashboard/houses` | P2 | 4ef981a | todo | first end-to-end sync proof |
+| `/dashboard/flocks` | P2 | 4ef981a | todo | Livestock (`batches`); first end-to-end sync proof |
+| `/dashboard/flocks/[id]` | P3 | 4ef981a | todo | flock detail |
+| `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
+| `/dashboard/feed` | P3 | 4ef981a | todo | + feed formulations, feed source rules |
+| `/dashboard/feed/analytics` | P5 | 4ef981a | todo | |
+| `/dashboard/eggs` | P3 | 4ef981a | todo | + egg categories |
+| `/dashboard/eggs/analytics` | P5 | 4ef981a | todo | |
+| `/dashboard/mortality` | P3 | 4ef981a | todo | active flock vs quarantine |
+| `/dashboard/quarantine` | P3 | 4ef981a | todo | isolation rooms |
+| `/dashboard/health` | P3 | 4ef981a | todo | health records, vaccination & medication schedules |
+| `/dashboard/climate` | P3 | 4ef981a | todo | |
+| `/dashboard/inventory` | P4 | 4ef981a | todo | active / used-up |
+| `/dashboard/inventory/[id]` | P4 | 4ef981a | todo | usage history |
+| `/dashboard/sales` | P4 | 4ef981a | todo | + sales settings |
+| `/dashboard/sales/[id]` | P4 | 4ef981a | todo | |
+| `/dashboard/sales/analytics` | P5 | 4ef981a | todo | |
+| `/dashboard/sales/customers` | P4 | 4ef981a | todo | |
+| `/dashboard/sales/customers/[id]/statement` | P4 | 4ef981a | todo | |
+| `/dashboard/suppliers` | P4 | 4ef981a | todo | |
+| `/dashboard/suppliers/[id]/statement` | P4 | 4ef981a | todo | |
+| `/dashboard/finance` | P4 | 4ef981a | todo | expenses, allocation rules, financial transactions |
+| `/dashboard/analytics/compare` | P5 | 4ef981a | todo | |
+| `/dashboard/reports` | P5 | 4ef981a | todo | + PDF export (`/api/reports/pdf`) |
+| `/dashboard/team` | P6 | 4ef981a | todo | read offline, edit online |
+| `/dashboard/inbox`, `/inbox/team`, `/inbox/team/[memberId]` | P6 | 4ef981a | todo | queued sends |
+| `/dashboard/messages` | P6 | 4ef981a | todo | |
+| `/dashboard/notifications` | P6 | 4ef981a | todo | + local reminders |
+| `/dashboard/settings` | P6 | 4ef981a | todo | |
+| `/dashboard/settings/trash` | P6 | 4ef981a | todo | |
+| `/dashboard/settings/desktop-licenses` | P6 | 4ef981a | todo | |
+| `/dashboard/profile` | P6 | 4ef981a | todo | |
+| `/dashboard/admin/logs` | P6 | 4ef981a | todo | farm audit log (edit/delete logs + trash), OWNER/MANAGER only |
+| `/dashboard/license-upgrade` | P6 | 4ef981a | todo | payment opens in system browser |
+| `/dashboard/unauthorized` | P2 | 4ef981a | todo | permission-gating screen |
+
+## Platform
+
+| Feature | Phase | Desktop | Notes |
+|---|---|---|---|
+| Tauri window, local SQLite (WAL, FK), migrations, logs | P0 | done | `pl-store`, `app/src-tauri` |
+| Design tokens from `globals.css` | P0 | done | copied verbatim to `ui/src/index.css` |
+| Server sync endpoints `/api/desktop/*` | P1 | todo | blocked: where the sync API lives (PROGRESS.md) |
+| Online / offline login, keyring, argon2id | P2 | todo | |
+| Sync engine (push / pull / rebase) | P2 | todo | outbox + `sync_state` tables exist (P0) |
+| Ed25519 license blob, read-only after grace | P1–P2 | todo | |
+| Out of scope | — | n/a | `/admin` console, marketing/legal pages, onboarding beyond sign-in + farm picker |
