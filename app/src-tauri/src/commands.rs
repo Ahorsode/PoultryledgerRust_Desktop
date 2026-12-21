@@ -22,6 +22,7 @@ use pl_domain::mortality::{
     self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
     IsolationRoomArgs, MORTALITY_REASONS,
 };
+use pl_domain::weight::WeightLogArgs;
 use pl_domain::{new_id, time, DomainError, Mutation};
 use pl_store::apply::ApplyError;
 use pl_store::outbox::OutboxCounts;
@@ -471,6 +472,10 @@ pub struct HealthEventInput {
     pub category: String,
     pub sub_category: String,
     pub reason: String,
+    /// `YYYY-MM-DD`; the flock page's quick log sends one, the other forms log now.
+    #[serde(default)]
+    #[ts(optional)]
+    pub log_date: Option<String>,
 }
 
 fn head_counts(store: &pl_store::Store, ctx: &AuthContext, batch_id: &str) -> Res<(i64, i64)> {
@@ -494,8 +499,10 @@ pub fn health_event_log(state: State<'_, AppState>, input: HealthEventInput) -> 
             category: input.category,
             sub_category: input.sub_category,
             reason: input.reason,
+            log_date: input.log_date,
             at: time::now(),
-        };
+        }
+        .with_form_defaults();
         args.validate_form(current).map_err(ApplyError::from)?;
         store.run_mutation(ctx, Mutation::HealthEventLog(args))?;
         Ok(Saved { id })
@@ -1037,5 +1044,105 @@ pub fn health_schedule_delete(
             }),
         )?;
         Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- flock page
+
+#[tauri::command]
+pub fn flock_detail(
+    state: State<'_, AppState>,
+    id: String,
+) -> Res<Option<pl_store::detail::FlockDetailView>> {
+    with_store(&state, |store, ctx| {
+        let with_health = ctx.can(Module::Health, Action::Edit);
+        Ok(pl_store::detail::flock_detail(
+            store.conn(),
+            &ctx.farm_id,
+            &id,
+            &time::now(),
+            with_health,
+        )?)
+    })
+}
+
+/// Quick log: weight (`logWeight`).
+#[tauri::command]
+pub fn weight_log(
+    state: State<'_, AppState>,
+    batch_id: String,
+    average_weight: String,
+    log_date: String,
+) -> Res<Saved> {
+    let weight = Quantity::from_db_text(average_weight.trim())
+        .map_err(|_| CommandError::msg(pl_domain::weight::LOG_FAILED))?;
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::WeightLog(WeightLogArgs {
+                id: id.clone(),
+                batch_id,
+                average_weight: weight,
+                log_date,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+/// Quick log: deaths or sick birds. The web's quick form calls `logHealthEvent`
+/// with no form checks of its own, so only the action's rules apply.
+#[tauri::command]
+pub fn health_event_quick_log(state: State<'_, AppState>, input: HealthEventInput) -> Res<Saved> {
+    let kind = HealthEventType::parse(&input.kind)
+        .ok_or_else(|| CommandError::msg(mortality::LOG_FAILED))?;
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::HealthEventLog(HealthEventArgs {
+                id: id.clone(),
+                batch_id: input.batch_id,
+                kind,
+                count: input.count,
+                isolation_room_id: input.isolation_room_id,
+                category: input.category,
+                sub_category: input.sub_category,
+                reason: input.reason,
+                log_date: input.log_date,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+/// Quick log: feeding from a stock item. Calls `createFeedingLog` straight, so
+/// only the action's checks and messages apply.
+#[tauri::command]
+pub fn feeding_quick_log(
+    state: State<'_, AppState>,
+    batch_id: String,
+    feed_type_id: String,
+    amount_consumed: String,
+    log_date: String,
+) -> Res<Saved> {
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::FeedingCreate(FeedingCreateArgs {
+                id: id.clone(),
+                batch_id,
+                feed_type_id: Some(feed_type_id),
+                formulation_id: None,
+                amount_consumed: quantity(&amount_consumed),
+                log_date,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
     })
 }

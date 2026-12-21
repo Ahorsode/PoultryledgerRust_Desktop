@@ -17,6 +17,7 @@ pub mod mortality;
 pub mod mutation;
 pub mod role;
 pub mod time;
+pub mod weight;
 
 pub use error::DomainError;
 pub use ids::new_id;

@@ -11,17 +11,17 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 |---|---|---|---|---|
 | `/dashboard` (executive dashboard) | P5 | 4ef981a | todo | |
 | `/dashboard/houses` | P2 | 4ef981a | in progress | offline add/edit/delete done (owner/manager rule, FK refusal, copy); sync waits on the server decision |
-| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick); not yet: Manage link, quick sell, batch reports button, financial setup after add, double-click to manage |
-| `/dashboard/flocks/[id]` | P3 | 4ef981a | todo | flock detail |
+| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick), Manage button and double-click to manage; not yet: quick sell (P4), batch reports button, financial setup after add |
+| `/dashboard/flocks/[id]` | P3 | f120852 | in progress | header (breadcrumbs, head count), quick log (weight, feed, eggs, deaths / sick), age / FCR / mortality / stock cards, egg and mortality charts, health schedule panel, batch details, recent activity, logs history (feed, mortality, eggs, weight, health); not yet: finance strip, finance and sales charts, revenue / expense breakdowns, initial investment, Sale and Expense quick logs, Sales / Expenses history filters (P4), report generator (reports phase), plan gate `BATCH_DETAILS` (no plan offline); feed picker is a plain list, not a search box |
 | `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/feed` | P3 | f120852 | done | log / edit / delete feedings from stock or a mix, feed mixes, FCR, active mixes, inventory check, ingredient usage, history; "Add feed stock" opens the feed folder's InventoryForm (the web goes to /dashboard/inventory, P4) |
 | `/dashboard/feed/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/eggs` | P3 | f120852 | done | log / edit / delete collections, "Unsorted" category and egg stock item, layer flocks, today tray, stock filter; not yet: Sales tab (P4), CSV/PDF downloads, Egg analytics link, Open batch link |
 | `/dashboard/eggs/analytics` | P5 | 4ef981a | todo | |
-| `/dashboard/mortality` | P3 | f120852 | done | totals, quick logger, history (50 newest, like the web); "Explore" link waits for the flock detail page |
+| `/dashboard/mortality` | P3 | f120852 | done | totals, quick logger, history (50 newest, like the web), "Explore" opens the unit's page |
 | `/dashboard/quarantine` | P3 | f120852 | done | rooms, isolate (with new-room path), recover / died; no plan-feature lock in local mode |
 | `/dashboard/health` | P3 | f120852 | done | vaccination & medication schedules: several at once, new items to stock, status (with ONE_TIME / measured stock use and restore), delete, overdue; no plan gate offline |
-| `/dashboard/climate` | P3 | 4ef981a | todo | |
+| `/dashboard/climate` | P3 | f120852 | n/a | the web route only redirects to `/dashboard/houses` and is not in the navigation; the houses page shows no climate readings, so there is nothing more to port |
 | `/dashboard/inventory` | P4 | 4ef981a | todo | active / used-up |
 | `/dashboard/inventory/[id]` | P4 | 4ef981a | todo | usage history |
 | `/dashboard/sales` | P4 | 4ef981a | todo | + sales settings |

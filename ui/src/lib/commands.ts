@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { FlockDetailView } from "../bindings/FlockDetailView";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CommandError } from "../bindings/CommandError";
 import type { EggInput } from "../bindings/EggInput";
@@ -84,4 +85,11 @@ export const api = {
   healthScheduleStatus: (kind: "VACCINATION" | "MEDICATION", id: string, status: string) =>
     invoke<null>("health_schedule_status", { kind, id, status }),
   healthScheduleDelete: (kind: "VACCINATION" | "MEDICATION", id: string) => invoke<null>("health_schedule_delete", { kind, id }),
+
+  flockDetail: (id: string) => invoke<FlockDetailView | null>("flock_detail", { id }),
+  weightLog: (batchId: string, averageWeight: string, logDate: string) =>
+    invoke<Saved>("weight_log", { batchId, averageWeight, logDate }),
+  feedingQuickLog: (batchId: string, feedTypeId: string, amountConsumed: string, logDate: string) =>
+    invoke<Saved>("feeding_quick_log", { batchId, feedTypeId, amountConsumed, logDate }),
+  healthEventQuickLog: (input: HealthEventInput) => invoke<Saved>("health_event_quick_log", { input }),
 };

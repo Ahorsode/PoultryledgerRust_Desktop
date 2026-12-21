@@ -14,6 +14,7 @@ use crate::house::{HouseArgs, HouseDeleteArgs};
 use crate::mortality::{
     HealthEventArgs, IsolationDeathArgs, IsolationReturnArgs, IsolationRoomArgs,
 };
+use crate::weight::WeightLogArgs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "name", content = "args")]
@@ -64,6 +65,8 @@ pub enum Mutation {
     HealthScheduleStatus(StatusArgs),
     #[serde(rename = "health_schedule.delete")]
     HealthScheduleDelete(ScheduleDeleteArgs),
+    #[serde(rename = "weight.log")]
+    WeightLog(WeightLogArgs),
 }
 
 impl Mutation {
@@ -92,6 +95,7 @@ impl Mutation {
             Mutation::HealthItemRegister(_) => "health_item.register",
             Mutation::HealthScheduleStatus(_) => "health_schedule.status",
             Mutation::HealthScheduleDelete(_) => "health_schedule.delete",
+            Mutation::WeightLog(_) => "weight.log",
         }
     }
 

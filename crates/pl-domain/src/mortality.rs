@@ -128,7 +128,22 @@ pub struct HealthEventArgs {
     pub category: String,
     pub sub_category: String,
     pub reason: String,
+    /// When the event happened, if not now (the flock page's quick log sends a date).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_date: Option<String>,
     pub at: String,
+}
+
+impl HealthEventArgs {
+    /// The stored `logDate`: the given day (UTC midnight) or now.
+    pub fn log_date_stamp(&self) -> String {
+        self.log_date
+            .as_deref()
+            .and_then(|d| {
+                crate::time::normalize(d).or_else(|| crate::time::date_input_to_timestamp(d))
+            })
+            .unwrap_or_else(|| self.at.clone())
+    }
 }
 
 /// `isolation.return`: recovered birds go back to their house.
@@ -203,11 +218,17 @@ impl HealthEventArgs {
         Ok(())
     }
 
-    /// The values the form and the action store.
-    pub fn normalize(mut self) -> Self {
+    /// What the mortality form sends: "Unknown" always has the unknown cause.
+    /// The flock page's quick log sends what was typed, so it skips this.
+    pub fn with_form_defaults(mut self) -> Self {
         if self.category == UNKNOWN_CATEGORY {
             self.sub_category = UNKNOWN_CAUSE.into();
         }
+        self
+    }
+
+    /// What `logHealthEvent` stores.
+    pub fn normalize(mut self) -> Self {
         // Only sick birds have a room; "" is the form's "No room".
         if self.kind == HealthEventType::Dead {
             self.isolation_room_id = None;
@@ -260,6 +281,7 @@ mod tests {
             category: UNKNOWN_CATEGORY.into(),
             sub_category: String::new(),
             reason: String::new(),
+            log_date: None,
             at: "2026-12-21T09:00:00.000Z".into(),
         }
     }
@@ -282,9 +304,12 @@ mod tests {
     }
 
     #[test]
-    fn normalize_sets_the_unknown_cause_and_drops_rooms() {
+    fn the_form_sets_the_unknown_cause_and_the_action_drops_rooms() {
+        let mut typed = event();
+        typed.sub_category = "Heat stress".into();
+        assert_eq!(typed.clone().normalize().sub_category, "Heat stress");
+        assert_eq!(typed.with_form_defaults().sub_category, UNKNOWN_CAUSE);
         let e = event().normalize();
-        assert_eq!(e.sub_category, UNKNOWN_CAUSE);
         assert_eq!(e.isolation_room_id, None);
 
         let mut e = event();

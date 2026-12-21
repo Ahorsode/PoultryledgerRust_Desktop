@@ -11,6 +11,7 @@ mod migrations;
 
 pub mod apply;
 pub mod context;
+pub mod detail;
 pub mod outbox;
 pub mod profile;
 pub mod views;

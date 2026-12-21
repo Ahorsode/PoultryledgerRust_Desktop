@@ -15,6 +15,7 @@ import { Button, DeleteConfirmationDialog, Dialog, FormActions, FormSection, Inp
 import { useToast } from "../components/toast";
 import { FlockForm } from "./FlockForm";
 import { HealthEventForm } from "./HealthEventForm";
+import { flockButtonClass } from "./flock-ui";
 
 type SpeciesFilter = "ALL" | "POULTRY" | "CATTLE" | "PIG" | "SHEEP" | "OTHER";
 type LifecycleFilter = "ACTIVE" | "INACTIVE" | "ALL";
@@ -198,6 +199,7 @@ export default function FlocksPage({
   canEdit,
   canManageHouses,
   onChanged,
+  onOpen,
 }: {
   flocks: FlockView[];
   houses: HouseView[];
@@ -207,6 +209,8 @@ export default function FlocksPage({
   canEdit: boolean;
   canManageHouses: boolean;
   onChanged: () => void;
+  /** Opens the unit's Manage page. */
+  onOpen: (id: string) => void;
 }) {
   const [speciesFilter, setSpeciesFilter] = useState<SpeciesFilter>("ALL");
   const [lifecycleFilter, setLifecycleFilter] = useState<LifecycleFilter>("ACTIVE");
@@ -246,32 +250,47 @@ export default function FlocksPage({
     }
   }
 
-  const rowActions = (f: FlockView) =>
-    canEdit ? (
-      <>
-        <button
-          type="button"
-          aria-label="Log mortality"
-          title="Log mortality"
-          onClick={() => setLosing(f)}
-          className={quickButtonClass("mortality")}
-        >
-          <Skull {...QUICK_ICON} />
-        </button>
-        <button type="button" aria-label="Edit unit" title="Edit unit" onClick={() => setEditing(f)} className={quickButtonClass("edit")}>
-          <Pencil {...QUICK_ICON} />
-        </button>
-        <button
-          type="button"
-          aria-label="Delete unit"
-          title="Delete unit"
-          onClick={() => { setDeleteError(null); setDeleting(f); }}
-          className={quickButtonClass("delete")}
-        >
-          <Trash2 {...QUICK_ICON} />
-        </button>
-      </>
-    ) : null;
+  // Double-clicking a unit opens its Manage page, unless the click was on a
+  // button, link or one of the row's pop-ups.
+  const openOnDoubleClick = (id: string) => (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement;
+    if (!e.currentTarget.contains(target)) return;
+    if (target.closest('button, a, input, select, textarea, [role="dialog"]')) return;
+    onOpen(id);
+  };
+
+  const rowActions = (f: FlockView) => (
+    <>
+      <button type="button" onClick={() => onOpen(f.id)} className={flockButtonClass("secondary", "sm", "mr-1 h-10")}>
+        Manage
+      </button>
+      {canEdit ? (
+        <>
+          <button
+            type="button"
+            aria-label="Log mortality"
+            title="Log mortality"
+            onClick={() => setLosing(f)}
+            className={quickButtonClass("mortality")}
+          >
+            <Skull {...QUICK_ICON} />
+          </button>
+          <button type="button" aria-label="Edit unit" title="Edit unit" onClick={() => setEditing(f)} className={quickButtonClass("edit")}>
+            <Pencil {...QUICK_ICON} />
+          </button>
+          <button
+            type="button"
+            aria-label="Delete unit"
+            title="Delete unit"
+            onClick={() => { setDeleteError(null); setDeleting(f); }}
+            className={quickButtonClass("delete")}
+          >
+            <Trash2 {...QUICK_ICON} />
+          </button>
+        </>
+      ) : null}
+    </>
+  );
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8">
@@ -319,7 +338,12 @@ export default function FlocksPage({
               </thead>
               <tbody className="divide-y divide-fg/[0.06]">
                 {filtered.map((f, index) => (
-                  <tr key={f.id} className="transition-colors hover:bg-fg/[0.04]">
+                  <tr
+                    key={f.id}
+                    onDoubleClick={openOnDoubleClick(f.id)}
+                    title="Double-click to manage"
+                    className="cursor-pointer select-none transition-colors hover:bg-fg/[0.04]"
+                  >
                     <td className="max-w-[220px] px-5 py-4 align-top">
                       <p className="truncate text-base font-semibold text-fg">{f.batchName || `Unit ${index + 1}`}</p>
                       <p className="mt-0.5 truncate text-sm font-medium text-fg-3">{f.houseName || "No house assigned"}</p>

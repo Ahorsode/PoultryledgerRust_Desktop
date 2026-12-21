@@ -18,6 +18,7 @@ use pl_domain::mortality::{
     self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
     IsolationRoomArgs,
 };
+use pl_domain::weight::{self, WeightLogArgs};
 use pl_domain::{time, DomainError, Money, Mutation};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
@@ -80,6 +81,7 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::HealthScheduleDelete(a) => {
             Mutation::HealthScheduleDelete(schedule_delete(tx, ctx, a)?)
         }
+        Mutation::WeightLog(a) => Mutation::WeightLog(weight_log(tx, ctx, a)?),
     })
 }
 
@@ -352,7 +354,7 @@ fn insert_mortality(
             a.batch_id,
             a.count,
             a.reason,
-            a.at,
+            a.log_date_stamp(),
             ctx.user_id,
             a.category,
             ctx.farm_id,
@@ -420,6 +422,7 @@ fn isolation_death(
         category: mortality::UNKNOWN_CATEGORY.into(),
         sub_category: mortality::UNKNOWN_CAUSE.into(),
         reason: "Mortality while in isolation".into(),
+        log_date: None,
         at: a.at.clone(),
     };
     or_fail(
@@ -1166,5 +1169,42 @@ fn schedule_delete(
     if n == 0 {
         return Err(DomainError::failed(health_rules::SCHEDULE_NOT_FOUND).into());
     }
+    Ok(a)
+}
+
+// ---------------------------------------------------------------- weighings
+
+/// `logWeight`. No permission check on the web either.
+fn weight_log(tx: &Transaction<'_>, ctx: &AuthContext, a: WeightLogArgs) -> Result<WeightLogArgs> {
+    let a = a.validate()?;
+    let fail = weight::LOG_FAILED;
+    let found: Option<i64> = or_fail(
+        tx.query_row(
+            r#"SELECT 1 FROM batches WHERE id = ?1 AND "farmId" = ?2"#,
+            params![a.batch_id, ctx.farm_id],
+            |r| r.get(0),
+        )
+        .optional(),
+        fail,
+    )?;
+    if found.is_none() {
+        return Err(DomainError::failed(fail).into());
+    }
+    or_fail(
+        tx.execute(
+            r#"INSERT INTO weight_records (id, "batchId", "averageWeight", "logDate", "userId", "farmId", "createdAt")
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)"#,
+            params![
+                a.id,
+                a.batch_id,
+                a.average_weight.to_db_text(),
+                a.log_date,
+                ctx.user_id,
+                ctx.farm_id,
+                a.at
+            ],
+        ),
+        fail,
+    )?;
     Ok(a)
 }

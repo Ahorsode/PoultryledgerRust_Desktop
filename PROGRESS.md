@@ -19,9 +19,16 @@
   (one-time items go to zero and cannot be completed twice; measured items lose the amount); moving it
   out of "completed" puts it back. The plan check (`checkFeature(HEALTH)`) is skipped: a local profile has
   no plan.
-- Eggs, feed and health have not been clicked through in a debug build yet (the screen was in use, then
-  locked); the debug build succeeds and Rust and UI tests cover them.
-- Left in P3: weights, climate and the flock detail page.
+- Weights and the flock page: `weight.log` (three decimals, as the `Decimal(10,3)` column keeps them);
+  `health_event.log` takes an optional log date for the page's quick log. The page (`flock_detail` view)
+  reads the unit and every log against it, works out age, FCR, mortality rate and the daily egg and
+  death series in Rust, and lists the feed for the quick log. Livestock rows open it (Manage button or
+  double-click) and so does "Explore" on the mortality history. Finance parts wait for P4.
+- Climate: the web route only redirects to Houses, which shows no climate readings; nothing to port.
+- Eggs, feed, health and the flock page have not been clicked through in a debug build yet (the screen
+  was in use, then locked); the debug build succeeds and Rust and UI tests cover them.
+- P3 is done apart from that click-through. Next: P4 (inventory, sales, orders, customers, suppliers,
+  expenses, finance), which also fills in the flock page's finance parts.
 
 ## P2 (offline part) – Houses and Flocks (done)
 
@@ -80,6 +87,13 @@ option that changes neither the web app nor the live database: the offline core.
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **The flock page counts deleted logs.** `getFlockDeepDive` reads the unit's feedings and egg
+  collections without `isDeleted: false`, so deleted ones still show in Recent activity and the logs
+  history and still count in FCR and the egg chart. The desktop copies this. It also opens deleted units.
+- **The flock page's deaths / sick quick log** calls `logHealthEvent` with no head-count check, so it can
+  take the count below zero (the mortality screen's form checks it). The desktop copies this.
+- **`logWeight` has no permission check** and accepts any number, zero and negatives included. The desktop
+  copies this.
 - **Health schedule status changes and deletes have no permission check** on the web
   (`updateHealthScheduleStatus`, `deleteHealthSchedule`); a worker with view-only health access who calls
   them directly can complete or delete schedules. The desktop copies this; creating schedules and adding

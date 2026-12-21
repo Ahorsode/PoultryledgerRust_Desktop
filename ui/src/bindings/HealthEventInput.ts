@@ -3,4 +3,8 @@
 /**
  * "Log deaths" / "Isolate birds".
  */
-export type HealthEventInput = { batchId: string, type: "SICK" | "DEAD", count: number, isolationRoomId: string | null, category: string, subCategory: string, reason: string, };
+export type HealthEventInput = { batchId: string, type: "SICK" | "DEAD", count: number, isolationRoomId: string | null, category: string, subCategory: string, reason: string, 
+/**
+ * `YYYY-MM-DD`; the flock page's quick log sends one, the other forms log now.
+ */
+logDate?: string, };

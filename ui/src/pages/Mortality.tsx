@@ -1,8 +1,8 @@
-// Port of poultry-pms src/app/dashboard/mortality/page.tsx. The "Explore" link
-// comes with the flock detail page. The web's "Isolation" column always reads
-// "None" (deaths never carry a room), so it is left out.
+// Port of poultry-pms src/app/dashboard/mortality/page.tsx. The web's
+// "Isolation" column always reads "None" (deaths never carry a room), so it is
+// left out.
 
-import { Activity, AlertTriangle, History } from "lucide-react";
+import { Activity, AlertTriangle, Eye, History } from "lucide-react";
 import type { FlockView } from "../bindings/FlockView";
 import type { LivestockCatalog } from "../bindings/LivestockCatalog";
 import type { MortalityLogView } from "../bindings/MortalityLogView";
@@ -17,6 +17,7 @@ export default function MortalityPage({
   reasons,
   canEdit,
   onChanged,
+  onOpenFlock,
 }: {
   flocks: FlockView[];
   logs: MortalityLogView[];
@@ -24,6 +25,8 @@ export default function MortalityPage({
   reasons: MortalityReason[];
   canEdit: boolean;
   onChanged: () => void;
+  /** "Explore": the unit's Manage page. */
+  onOpenFlock: (id: string) => void;
 }) {
   const total = logs.reduce((sum, log) => sum + log.count, 0);
 
@@ -81,6 +84,7 @@ export default function MortalityPage({
                   <th scope="col" className="px-5 py-3">Batch</th>
                   <th scope="col" className="px-5 py-3">Count</th>
                   <th scope="col" className="px-5 py-3">Reason</th>
+                  <th scope="col" className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-fg/[0.06]">
@@ -96,6 +100,15 @@ export default function MortalityPage({
                         {log.category} › {log.subCategory}
                       </span>
                       {log.reason ? <span className="mt-1 block text-xs text-fg-3">{log.reason}</span> : null}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onOpenFlock(log.batchId)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-fg/[0.08] bg-fg/[0.04] px-3 py-1.5 text-xs font-medium text-fg transition-colors hover:bg-fg/[0.04]"
+                      >
+                        <Eye className="h-3 w-3" /> Explore
+                      </button>
                     </td>
                   </tr>
                 ))}

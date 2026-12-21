@@ -68,7 +68,7 @@ pub struct PersonView {
 }
 
 impl PersonView {
-    fn new(first: Option<String>, last: Option<String>, role: String) -> Self {
+    pub(crate) fn new(first: Option<String>, last: Option<String>, role: String) -> Self {
         let f = first.unwrap_or_default();
         let l = last.unwrap_or_default();
         let initials: String = f
@@ -113,7 +113,7 @@ pub fn houses(conn: &Connection, farm_id: &str) -> Result<Vec<HouseView>> {
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
-const FLOCK_SELECT: &str = r#"
+pub(crate) const FLOCK_SELECT: &str = r#"
     SELECT b.id, b."batchName", b."houseId", h.name, b.type, b."breedType", b.status,
            b."arrivalDate", b."growthTargetOverride", b."initialCount", b."currentCount",
            b."isolationCount", u.firstname, u.surname, u.role
@@ -122,7 +122,7 @@ const FLOCK_SELECT: &str = r#"
     LEFT JOIN users u ON u.id = b."userId"
 "#;
 
-fn flock_row(r: &Row<'_>) -> rusqlite::Result<FlockView> {
+pub(crate) fn flock_row(r: &Row<'_>) -> rusqlite::Result<FlockView> {
     let kind: String = r.get(4)?;
     let breed: String = r.get(5)?;
     let status: String = r.get(6)?;

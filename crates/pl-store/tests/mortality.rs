@@ -55,6 +55,7 @@ fn event(id: &str, kind: HealthEventType, count: i64, room: Option<&str>) -> Mut
         category: "Disease".into(),
         sub_category: "Gumboro".into(),
         reason: "Found near the drinkers".into(),
+        log_date: None,
         at: AT.into(),
     })
 }

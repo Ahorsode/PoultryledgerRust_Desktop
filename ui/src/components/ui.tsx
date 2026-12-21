@@ -323,6 +323,7 @@ export function Dialog({
   title,
   description,
   busy,
+  wide,
   children,
 }: {
   isOpen: boolean;
@@ -330,6 +331,8 @@ export function Dialog({
   title: string;
   description?: ReactNode;
   busy?: boolean;
+  /** The web's `className="max-w-3xl"` dialogs. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -368,7 +371,8 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-fg/[0.08] bg-card shadow-2xl"
+        className={cn("relative flex max-h-[90vh] w-full flex-col", wide ? "max-w-3xl" : "max-w-lg",
+          " overflow-hidden rounded-xl border border-fg/[0.08] bg-card shadow-2xl")}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-fg/[0.08] py-3 pl-5 pr-3">
           <div className="min-w-0 py-1.5">

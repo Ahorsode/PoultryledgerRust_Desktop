@@ -18,6 +18,7 @@ import { cn } from "./lib/format";
 import { ToastProvider } from "./components/toast";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
+import FlockDetailPage from "./pages/FlockDetail";
 import EggsPage from "./pages/Eggs";
 import FeedPage from "./pages/Feed";
 import HealthPage from "./pages/Health";
@@ -87,6 +88,8 @@ export default function App() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>("flocks");
+  /** The open unit's Manage page (`/dashboard/flocks/[id]`), under Livestock. */
+  const [flockId, setFlockId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -143,7 +146,10 @@ export default function App() {
               <NavItem
                 key={target}
                 active={page === target}
-                onClick={() => setPage(target)}
+                onClick={() => {
+                  setPage(target);
+                  setFlockId(null);
+                }}
                 icon={<Icon className="h-4 w-4" strokeWidth={1.5} />}
                 label={label}
               />
@@ -173,6 +179,15 @@ export default function App() {
               <Unauthorized />
             ) : page === "houses" ? (
               <HousesPage houses={data.houses} canEdit={session.canEditHouses} onChanged={load} />
+            ) : page === "flocks" && flockId ? (
+              <FlockDetailPage
+                key={flockId}
+                id={flockId}
+                eggsPerCrate={data.eggSettings.eggsPerCrate}
+                canEditHealth={session.canEditHealth}
+                onBack={() => setFlockId(null)}
+                onChanged={load}
+              />
             ) : page === "flocks" ? (
               <FlocksPage
                 flocks={data.flocks}
@@ -183,6 +198,7 @@ export default function App() {
                 canEdit={session.canEditFlocks}
                 canManageHouses={session.canManageHouses}
                 onChanged={load}
+                onOpen={setFlockId}
               />
             ) : page === "eggs" ? (
               <EggsPage
@@ -210,6 +226,10 @@ export default function App() {
                 reasons={data.reasons}
                 canEdit={session.canEditMortality}
                 onChanged={load}
+                onOpenFlock={(id) => {
+                  setPage("flocks");
+                  setFlockId(id);
+                }}
               />
             ) : (
               <QuarantinePage
