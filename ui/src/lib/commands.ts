@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CommandError } from "../bindings/CommandError";
+import type { EggInput } from "../bindings/EggInput";
+import type { EggLogView } from "../bindings/EggLogView";
+import type { EggSettingsView } from "../bindings/EggSettingsView";
 import type { FlockCreateInput } from "../bindings/FlockCreateInput";
 import type { FlockUpdateInput } from "../bindings/FlockUpdateInput";
 import type { FlockView } from "../bindings/FlockView";
@@ -53,4 +56,10 @@ export const api = {
   isolationRoomCreate: (name: string, capacity: number) => invoke<Saved>("isolation_room_create", { name, capacity }),
   isolationReturn: (batchId: string, count: number) => invoke<null>("isolation_return", { batchId, count }),
   isolationDeath: (batchId: string, count: number) => invoke<null>("isolation_death", { batchId, count }),
+
+  eggSettings: () => invoke<EggSettingsView>("egg_settings"),
+  eggList: () => invoke<EggLogView[]>("egg_list"),
+  eggCreate: (batchId: string, input: EggInput) => invoke<Saved>("egg_create", { batchId, input }),
+  eggUpdate: (id: string, input: EggInput) => invoke<null>("egg_update", { id, input }),
+  eggDelete: (id: string, reason: string) => invoke<null>("egg_delete", { id, reason }),
 };

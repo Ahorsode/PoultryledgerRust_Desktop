@@ -3,6 +3,7 @@
 //! Commands only translate: rules live in `pl-domain`, storage in `pl-store`.
 
 use pl_domain::access::{Action, AuthContext, Module};
+use pl_domain::eggs::{EggCounts, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
 use pl_domain::flock::{
     FlockCreateArgs, FlockDeleteArgs, FlockUpdateArgs, GROWTH_TARGET_OPTIONS, STATUS_OPTIONS,
 };
@@ -15,7 +16,9 @@ use pl_domain::mortality::{
 use pl_domain::{new_id, time, DomainError, Mutation};
 use pl_store::apply::ApplyError;
 use pl_store::outbox::OutboxCounts;
-use pl_store::views::{self, FlockView, HouseView, IsolationRoomView, MortalityLogView};
+use pl_store::views::{
+    self, EggLogView, EggSettingsView, FlockView, HouseView, IsolationRoomView, MortalityLogView,
+};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
@@ -122,6 +125,8 @@ pub struct Session {
     pub can_edit_flocks: bool,
     pub can_view_mortality: bool,
     pub can_edit_mortality: bool,
+    pub can_view_eggs: bool,
+    pub can_edit_eggs: bool,
 }
 
 #[tauri::command]
@@ -147,6 +152,8 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_edit_flocks: ctx.can(Module::Batches, Action::Edit),
             can_view_mortality: ctx.can(Module::Mortality, Action::View),
             can_edit_mortality: ctx.can(Module::Mortality, Action::Edit),
+            can_view_eggs: ctx.can(Module::Eggs, Action::View),
+            can_edit_eggs: ctx.can(Module::Eggs, Action::Edit),
         })
     })
 }
@@ -527,5 +534,111 @@ pub fn isolation_room_create(
             }),
         )?;
         Ok(Saved { id })
+    })
+}
+
+// ---------------------------------------------------------------- eggs
+
+#[tauri::command]
+pub fn egg_settings(state: State<'_, AppState>) -> Res<EggSettingsView> {
+    with_store(&state, |store, ctx| {
+        Ok(views::egg_settings(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+#[tauri::command]
+pub fn egg_list(state: State<'_, AppState>) -> Res<Vec<EggLogView>> {
+    with_store(&state, |store, ctx| {
+        Ok(views::egg_logs(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+/// What `EggForm` sends. `eggsCollected` is the good eggs.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct EggInput {
+    #[ts(type = "number")]
+    pub eggs_collected: i64,
+    #[ts(type = "number")]
+    pub unusable_count: i64,
+    pub quality_grade: Option<String>,
+    pub is_sorted: bool,
+    #[ts(type = "number")]
+    pub small_count: i64,
+    #[ts(type = "number")]
+    pub medium_count: i64,
+    #[ts(type = "number")]
+    pub large_count: i64,
+    /// `YYYY-MM-DD`.
+    pub log_date: String,
+}
+
+impl From<EggInput> for EggCounts {
+    fn from(i: EggInput) -> Self {
+        EggCounts {
+            eggs_collected: i.eggs_collected,
+            unusable_count: i.unusable_count,
+            quality_grade: i.quality_grade,
+            is_sorted: i.is_sorted,
+            small_count: i.small_count,
+            medium_count: i.medium_count,
+            large_count: i.large_count,
+            log_date: i.log_date,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn egg_create(state: State<'_, AppState>, batch_id: String, input: EggInput) -> Res<Saved> {
+    let counts = EggCounts::from(input);
+    counts.validate_form().map_err(ApplyError::from)?;
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::EggCreate(EggCreateArgs {
+                id: id.clone(),
+                batch_id,
+                counts,
+                new_category_id: new_id(),
+                new_inventory_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+#[tauri::command]
+pub fn egg_update(state: State<'_, AppState>, id: String, input: EggInput) -> Res<()> {
+    let counts = EggCounts::from(input);
+    counts.validate_form().map_err(ApplyError::from)?;
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::EggUpdate(EggUpdateArgs {
+                id,
+                counts,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn egg_delete(state: State<'_, AppState>, id: String, reason: String) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::EggDelete(EggDeleteArgs {
+                id,
+                reason,
+                delete_log_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
     })
 }

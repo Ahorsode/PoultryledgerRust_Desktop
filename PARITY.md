@@ -16,7 +16,7 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/feed` | P3 | 4ef981a | todo | + feed formulations, feed source rules |
 | `/dashboard/feed/analytics` | P5 | 4ef981a | todo | |
-| `/dashboard/eggs` | P3 | 4ef981a | todo | + egg categories |
+| `/dashboard/eggs` | P3 | f120852 | done | log / edit / delete collections, "Unsorted" category and egg stock item, layer flocks, today tray, stock filter; not yet: Sales tab (P4), CSV/PDF downloads, Egg analytics link, Open batch link |
 | `/dashboard/eggs/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/mortality` | P3 | f120852 | done | totals, quick logger, history (50 newest, like the web); "Explore" link waits for the flock detail page |
 | `/dashboard/quarantine` | P3 | f120852 | done | rooms, isolate (with new-room path), recover / died; no plan-feature lock in local mode |

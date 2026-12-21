@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::eggs::{EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
 use crate::flock::{FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use crate::house::{HouseArgs, HouseDeleteArgs};
 use crate::mortality::{
@@ -34,6 +35,12 @@ pub enum Mutation {
     IsolationDeath(IsolationDeathArgs),
     #[serde(rename = "isolation_room.create")]
     IsolationRoomCreate(IsolationRoomArgs),
+    #[serde(rename = "egg_production.create")]
+    EggCreate(EggCreateArgs),
+    #[serde(rename = "egg_production.update")]
+    EggUpdate(EggUpdateArgs),
+    #[serde(rename = "egg_production.delete")]
+    EggDelete(EggDeleteArgs),
 }
 
 impl Mutation {
@@ -50,6 +57,9 @@ impl Mutation {
             Mutation::IsolationReturn(_) => "isolation.return",
             Mutation::IsolationDeath(_) => "isolation.death",
             Mutation::IsolationRoomCreate(_) => "isolation_room.create",
+            Mutation::EggCreate(_) => "egg_production.create",
+            Mutation::EggUpdate(_) => "egg_production.update",
+            Mutation::EggDelete(_) => "egg_production.delete",
         }
     }
 

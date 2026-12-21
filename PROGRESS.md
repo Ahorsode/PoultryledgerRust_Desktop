@@ -6,7 +6,11 @@
 - Mortality and quarantine: `health_event.log`, `isolation.return`, `isolation.death`, `isolation_room.create`;
   schema v3 (`mortality`, `isolation_rooms`). Form checks (head count, cause) run before the change is queued;
   replay runs only the server rules, so a queued change never fails on a stale form check.
-- Order for the rest of P3: eggs, then a feed-only slice of Inventory (the feed and health forms take their
+- Eggs: `egg_production.create` / `.update` / `.delete`; schema v4 (`farm_settings`, `egg_categories`,
+  `inventory`, `egg_production`). Good eggs go into the "Eggs (Unsorted)" stock item as on the web. Farm
+  settings fall back to the web defaults (30 per crate, crates, unsorted) until a Settings screen exists.
+  Clicked through in a debug build: not yet (the screen was in use); covered by Rust and UI tests.
+- Order for the rest of P3: then a feed-only slice of Inventory (the feed and health forms take their
   items from stock), then feed, then health schedules, weights, climate and the flock detail page.
 
 ## P2 (offline part) – Houses and Flocks (done)
@@ -66,6 +70,11 @@ option that changes neither the web app nor the live database: the offline core.
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **Deleted egg collections still show on `/dashboard/eggs`**: `getAllEggProduction` has no
+  `isDeleted: false` filter, so a deleted row stays in the list and its eggs still count in the totals.
+  The desktop hides deleted rows. Say if you want the web's behaviour instead.
+- **Editing or deleting an egg collection** leaves `eggsRemaining` and the egg stock item unchanged on the
+  web; the desktop does the same.
 - **Isolating sick birds with "No room"** sends `isolationRoomId: ''` to `logHealthEvent`, which the
   `mortality.isolation_room_id` foreign key refuses, so on the web that choice always fails (as does
   isolating when the farm has no rooms). The desktop stores no room, as the label promises.

@@ -15,4 +15,4 @@ canEditHouses: boolean,
 /**
  * Owner or MANAGER membership: what the house actions really require.
  */
-canManageHouses: boolean, canViewFlocks: boolean, canEditFlocks: boolean, canViewMortality: boolean, canEditMortality: boolean, };
+canManageHouses: boolean, canViewFlocks: boolean, canEditFlocks: boolean, canViewMortality: boolean, canEditMortality: boolean, canViewEggs: boolean, canEditEggs: boolean, };

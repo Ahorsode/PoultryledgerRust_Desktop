@@ -3,13 +3,14 @@
 //! same rows. Rules and messages follow the web server actions.
 
 use pl_domain::access::AuthContext;
+use pl_domain::eggs::{self, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
 use pl_domain::flock::{self, FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use pl_domain::house::{self, HouseArgs, HouseDeleteArgs};
 use pl_domain::mortality::{
     self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
     IsolationRoomArgs,
 };
-use pl_domain::{time, DomainError, Mutation};
+use pl_domain::{time, DomainError, Money, Mutation};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
 
@@ -49,6 +50,9 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::IsolationRoomCreate(a) => {
             Mutation::IsolationRoomCreate(isolation_room_create(tx, ctx, a)?)
         }
+        Mutation::EggCreate(a) => Mutation::EggCreate(egg_create(tx, ctx, a)?),
+        Mutation::EggUpdate(a) => Mutation::EggUpdate(egg_update(tx, ctx, a)?),
+        Mutation::EggDelete(a) => Mutation::EggDelete(egg_delete(tx, ctx, a)?),
     })
 }
 
@@ -418,5 +422,225 @@ fn isolation_room_create(
         ),
         mortality::ROOM_FAILED,
     )?;
+    Ok(a)
+}
+
+// ---------------------------------------------------------------- eggs
+
+/// Adds `delta` to a TEXT decimal stock level.
+fn add_stock(level: &str, delta: i64) -> String {
+    let current = Money::from_db_text(level).unwrap_or(Money::ZERO);
+    (current + Money(delta.into())).to_db_text()
+}
+
+fn egg_create(tx: &Transaction<'_>, ctx: &AuthContext, a: EggCreateArgs) -> Result<EggCreateArgs> {
+    eggs::authorize(ctx)?;
+    let fail = eggs::CREATE_FAILED;
+    let log_date = a.counts.log_date_stamp(fail)?;
+    let good = a.counts.good();
+
+    // The farm's "Unsorted" category, made on first use.
+    let existing: Option<(String, String)> = or_fail(
+        tx.query_row(
+            r#"SELECT id, name FROM egg_categories WHERE "farmId" = ?1 AND name = ?2
+               ORDER BY rowid LIMIT 1"#,
+            params![ctx.farm_id, eggs::UNSORTED_CATEGORY],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional(),
+        fail,
+    )?;
+    let (category_id, category_name) = match existing {
+        Some(c) => c,
+        None => {
+            or_fail(
+                tx.execute(
+                    r#"INSERT INTO egg_categories (id, "farmId", name, description, "createdAt", "updatedAt")
+                       VALUES (?1, ?2, ?3, ?4, ?5, ?5)"#,
+                    params![
+                        a.new_category_id,
+                        ctx.farm_id,
+                        eggs::UNSORTED_CATEGORY,
+                        eggs::UNSORTED_DESCRIPTION,
+                        a.at
+                    ],
+                ),
+                fail,
+            )?;
+            (
+                a.new_category_id.clone(),
+                eggs::UNSORTED_CATEGORY.to_owned(),
+            )
+        }
+    };
+
+    let c = &a.counts;
+    or_fail(
+        tx.execute(
+            r#"INSERT INTO egg_production (id, "batchId", "eggsCollected", "logDate", "userId",
+                   "createdAt", "farmId", "categoryId", "eggsRemaining", "qualityGrade",
+                   "unusableCount", "isSorted", "largeCount", "mediumCount", "smallCount")
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)"#,
+            params![
+                a.id,
+                a.batch_id,
+                c.total_laid(),
+                log_date,
+                ctx.user_id,
+                a.at,
+                ctx.farm_id,
+                category_id,
+                good,
+                c.quality_grade,
+                c.unusable(),
+                c.is_sorted,
+                c.large_count,
+                c.medium_count,
+                c.small_count
+            ],
+        ),
+        fail,
+    )?;
+
+    // Good eggs go into stock under the category's item.
+    if good > 0 {
+        let item: Option<(String, String)> = or_fail(
+            tx.query_row(
+                r#"SELECT id, "stockLevel" FROM inventory
+                   WHERE "farmId" = ?1 AND category = 'EGGS' AND "eggCategoryId" = ?2
+                   ORDER BY rowid LIMIT 1"#,
+                params![ctx.farm_id, category_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional(),
+            fail,
+        )?;
+        match item {
+            Some((id, level)) => {
+                or_fail(
+                    tx.execute(
+                        r#"UPDATE inventory SET "stockLevel" = ?2, "updatedAt" = ?3 WHERE id = ?1"#,
+                        params![id, add_stock(&level, good), a.at],
+                    ),
+                    fail,
+                )?;
+            }
+            None => {
+                or_fail(
+                    tx.execute(
+                        r#"INSERT INTO inventory (id, "itemName", "stockLevel", unit, category, "userId",
+                               "createdAt", "updatedAt", "farmId", "eggCategoryId")
+                           VALUES (?1, ?2, ?3, 'eggs', 'EGGS', ?4, ?5, ?5, ?6, ?7)"#,
+                        params![
+                            a.new_inventory_id,
+                            eggs::inventory_item_name(Some(&category_name)),
+                            good.to_string(),
+                            ctx.user_id,
+                            a.at,
+                            ctx.farm_id,
+                            category_id
+                        ],
+                    ),
+                    fail,
+                )?;
+            }
+        }
+    }
+    Ok(a)
+}
+
+/// Like the web, an edit changes the counts only: the eggs still in stock
+/// (`eggsRemaining`) and the stock item stay as they were.
+fn egg_update(tx: &Transaction<'_>, ctx: &AuthContext, a: EggUpdateArgs) -> Result<EggUpdateArgs> {
+    eggs::authorize(ctx)?;
+    let fail = eggs::UPDATE_FAILED;
+    let log_date = a.counts.log_date_stamp(fail)?;
+    let c = &a.counts;
+    let n = or_fail(
+        tx.execute(
+            r#"UPDATE egg_production SET "eggsCollected" = ?3, "unusableCount" = ?4,
+                   "qualityGrade" = ?5, "isSorted" = ?6, "smallCount" = ?7, "mediumCount" = ?8,
+                   "largeCount" = ?9, "logDate" = ?10
+               WHERE id = ?1 AND "farmId" = ?2"#,
+            params![
+                a.id,
+                ctx.farm_id,
+                c.total_laid(),
+                c.unusable_count,
+                c.quality_grade,
+                c.is_sorted,
+                c.small_count,
+                c.medium_count,
+                c.large_count,
+                log_date
+            ],
+        ),
+        fail,
+    )?;
+    if n == 0 {
+        return Err(DomainError::failed(fail).into());
+    }
+    Ok(a)
+}
+
+fn egg_json(tx: &Transaction<'_>, id: &str, farm_id: &str) -> rusqlite::Result<Option<Value>> {
+    tx.query_row(
+        r#"SELECT id, "batchId", "eggsCollected", "logDate", "userId", "createdAt", "farmId",
+                  "categoryId", "cratesCollected", "eggsRemaining", "qualityGrade", "unusableCount",
+                  "isSorted", "largeCount", "mediumCount", "smallCount", is_deleted, deleted_at
+           FROM egg_production WHERE id = ?1 AND "farmId" = ?2"#,
+        params![id, farm_id],
+        |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "batchId": r.get::<_, String>(1)?,
+                "eggsCollected": r.get::<_, i64>(2)?,
+                "logDate": r.get::<_, String>(3)?,
+                "userId": r.get::<_, String>(4)?,
+                "createdAt": r.get::<_, String>(5)?,
+                "farmId": r.get::<_, String>(6)?,
+                "categoryId": r.get::<_, Option<String>>(7)?,
+                "cratesCollected": r.get::<_, Option<String>>(8)?,
+                "eggsRemaining": r.get::<_, i64>(9)?,
+                "qualityGrade": r.get::<_, Option<String>>(10)?,
+                "unusableCount": r.get::<_, i64>(11)?,
+                "isSorted": r.get::<_, bool>(12)?,
+                "largeCount": r.get::<_, i64>(13)?,
+                "mediumCount": r.get::<_, i64>(14)?,
+                "smallCount": r.get::<_, i64>(15)?,
+                "isDeleted": r.get::<_, bool>(16)?,
+                "deletedAt": r.get::<_, Option<String>>(17)?,
+            }))
+        },
+    )
+    .optional()
+}
+
+/// Soft delete with a reason. Like the web, the eggs stay in stock.
+fn egg_delete(tx: &Transaction<'_>, ctx: &AuthContext, a: EggDeleteArgs) -> Result<EggDeleteArgs> {
+    eggs::authorize(ctx)?;
+    let a = a.validate()?;
+    let fail = eggs::DELETE_FAILED;
+    if let Some(row) = or_fail(egg_json(tx, &a.id, &ctx.farm_id), fail)? {
+        or_fail(
+            tx.execute(
+                "INSERT INTO delete_logs (id, user_id, farm_id, table_name, deleted_data_csv, deleted_at, reason)
+                 VALUES (?1, ?2, ?3, 'egg_production', ?4, ?5, ?6)",
+                params![a.delete_log_id, ctx.user_id, ctx.farm_id, row.to_string(), a.at, a.reason],
+            ),
+            fail,
+        )?;
+    }
+    let n = or_fail(
+        tx.execute(
+            r#"UPDATE egg_production SET is_deleted = 1, deleted_at = ?3
+               WHERE id = ?1 AND "farmId" = ?2"#,
+            params![a.id, ctx.farm_id, a.at],
+        ),
+        fail,
+    )?;
+    if n == 0 {
+        return Err(DomainError::failed(fail).into());
+    }
     Ok(a)
 }

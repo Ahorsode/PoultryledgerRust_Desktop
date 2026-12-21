@@ -8,6 +8,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V1_SYNC_CORE),
         M::up(V2_FARM_CORE),
         M::up(V3_MORTALITY),
+        M::up(V4_EGGS),
     ])
 }
 
@@ -198,4 +199,81 @@ CREATE TABLE mortality (
 );
 CREATE INDEX mortality_farm_type_date ON mortality ("farmId", type, "logDate");
 CREATE INDEX mortality_batch_date ON mortality ("batchId", "logDate");
+"#;
+
+/// P3: farm settings, stock items, egg categories and egg collections.
+/// Decimal columns are TEXT, like money.
+const V4_EGGS: &str = r#"
+CREATE TABLE farm_settings (
+    id                          TEXT PRIMARY KEY,
+    "farmId"                    TEXT NOT NULL UNIQUE REFERENCES farms (id) ON DELETE CASCADE,
+    "eggRecordReminderTime"     TEXT DEFAULT '18:00',
+    "feedRecordReminderTime"    TEXT DEFAULT '18:00',
+    "createdAt"                 TEXT NOT NULL,
+    "updatedAt"                 TEXT NOT NULL,
+    currency                    TEXT NOT NULL DEFAULT 'GHS',
+    growth_target_standard      INTEGER,
+    "eggsPerCrate"              INTEGER NOT NULL DEFAULT 30,
+    default_egg_unit            TEXT NOT NULL DEFAULT 'crate',
+    allow_egg_unit_change       INTEGER NOT NULL DEFAULT 0,
+    default_egg_sort_mode       TEXT NOT NULL DEFAULT 'unsorted',
+    allow_egg_sort_mode_change  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE egg_categories (
+    id                 TEXT PRIMARY KEY,
+    "farmId"           TEXT NOT NULL REFERENCES farms (id),
+    name               TEXT NOT NULL,
+    description        TEXT,
+    "createdAt"        TEXT NOT NULL,
+    "isStockInternal"  INTEGER NOT NULL DEFAULT 1,
+    "sellingPrice"     TEXT NOT NULL DEFAULT '0',
+    "unitSize"         INTEGER NOT NULL DEFAULT 30,
+    "updatedAt"        TEXT NOT NULL
+);
+CREATE INDEX egg_categories_farm ON egg_categories ("farmId");
+
+CREATE TABLE inventory (
+    id               TEXT PRIMARY KEY,
+    "itemName"       TEXT NOT NULL,
+    "stockLevel"     TEXT NOT NULL,
+    unit             TEXT NOT NULL,
+    category         TEXT,
+    "userId"         TEXT NOT NULL DEFAULT 'user_placeholder',
+    "createdAt"      TEXT NOT NULL,
+    "updatedAt"      TEXT NOT NULL,
+    "farmId"         TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id),
+    "reorderLevel"   TEXT DEFAULT '500',
+    "costPerUnit"    TEXT,
+    "usageType"      TEXT,
+    "eggCategoryId"  TEXT REFERENCES egg_categories (id),
+    "supplierId"     TEXT,
+    is_deleted       INTEGER NOT NULL DEFAULT 0,
+    deleted_at       TEXT
+);
+CREATE INDEX inventory_farm_deleted ON inventory ("farmId", is_deleted);
+CREATE INDEX inventory_egg_category ON inventory ("eggCategoryId");
+
+CREATE TABLE egg_production (
+    id                 TEXT PRIMARY KEY,
+    "batchId"          TEXT NOT NULL REFERENCES batches (id),
+    "eggsCollected"    INTEGER NOT NULL,
+    "logDate"          TEXT NOT NULL,
+    "userId"           TEXT NOT NULL DEFAULT 'user_placeholder',
+    "createdAt"        TEXT NOT NULL,
+    "farmId"           TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id),
+    "categoryId"       TEXT REFERENCES egg_categories (id),
+    "cratesCollected"  TEXT,
+    "eggsRemaining"    INTEGER NOT NULL DEFAULT 0,
+    "qualityGrade"     TEXT,
+    "unusableCount"    INTEGER NOT NULL DEFAULT 0,
+    "isSorted"         INTEGER NOT NULL DEFAULT 0,
+    "largeCount"       INTEGER NOT NULL DEFAULT 0,
+    "mediumCount"      INTEGER NOT NULL DEFAULT 0,
+    "smallCount"       INTEGER NOT NULL DEFAULT 0,
+    is_deleted         INTEGER NOT NULL DEFAULT 0,
+    deleted_at         TEXT
+);
+CREATE INDEX egg_production_batch_date ON egg_production ("batchId", "logDate");
+CREATE INDEX egg_production_farm_deleted ON egg_production ("farmId", is_deleted);
 "#;

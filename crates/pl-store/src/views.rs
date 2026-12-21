@@ -246,6 +246,123 @@ pub fn mortality_logs(conn: &Connection, farm_id: &str) -> Result<Vec<MortalityL
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
+/// How the farm counts eggs (`farm_settings`; the web's defaults without a row).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct EggSettingsView {
+    #[cfg_attr(feature = "ts", ts(type = "\"crate\" | \"individual\""))]
+    pub default_egg_unit: String,
+    pub allow_egg_unit_change: bool,
+    #[cfg_attr(feature = "ts", ts(type = "\"sorted\" | \"unsorted\""))]
+    pub default_egg_sort_mode: String,
+    pub allow_egg_sort_mode_change: bool,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub eggs_per_crate: i64,
+}
+
+pub fn egg_settings(conn: &Connection, farm_id: &str) -> Result<EggSettingsView> {
+    let row = conn
+        .query_row(
+            r#"SELECT "eggsPerCrate", default_egg_unit, allow_egg_unit_change,
+                      default_egg_sort_mode, allow_egg_sort_mode_change
+               FROM farm_settings WHERE "farmId" = ?1"#,
+            [farm_id],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, bool>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let (epc, unit, unit_change, sort, sort_change) = row.unwrap_or((
+        pl_domain::eggs::DEFAULT_EGGS_PER_CRATE,
+        String::new(),
+        false,
+        String::new(),
+        false,
+    ));
+    Ok(EggSettingsView {
+        default_egg_unit: if unit == "individual" {
+            "individual"
+        } else {
+            "crate"
+        }
+        .into(),
+        allow_egg_unit_change: unit_change,
+        default_egg_sort_mode: if sort == "sorted" {
+            "sorted"
+        } else {
+            "unsorted"
+        }
+        .into(),
+        allow_egg_sort_mode_change: sort_change,
+        eggs_per_crate: epc,
+    })
+}
+
+/// One egg collection in "Egg stock and history".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct EggLogView {
+    pub id: String,
+    pub batch_id: String,
+    pub batch_name: Option<String>,
+    pub log_date: String,
+    /// Every egg laid: good + unusable.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub eggs_collected: i64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub eggs_remaining: i64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub unusable_count: i64,
+    pub crates_collected: Option<String>,
+    pub quality_grade: Option<String>,
+    pub is_sorted: bool,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub small_count: i64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub medium_count: i64,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub large_count: i64,
+}
+
+/// The 50 latest collections, newest first (`getAllEggProduction`). Unlike
+/// the web query, deleted ones are left out (see PROGRESS.md).
+pub fn egg_logs(conn: &Connection, farm_id: &str) -> Result<Vec<EggLogView>> {
+    let mut stmt = conn.prepare(
+        r#"SELECT e.id, e."batchId", b."batchName", e."logDate", e."eggsCollected",
+                  e."eggsRemaining", e."unusableCount", e."cratesCollected", e."qualityGrade",
+                  e."isSorted", e."smallCount", e."mediumCount", e."largeCount"
+           FROM egg_production e LEFT JOIN batches b ON b.id = e."batchId"
+           WHERE e."farmId" = ?1 AND e.is_deleted = 0
+           ORDER BY e."logDate" DESC, e.rowid DESC LIMIT 50"#,
+    )?;
+    let rows = stmt.query_map([farm_id], |r| {
+        Ok(EggLogView {
+            id: r.get(0)?,
+            batch_id: r.get(1)?,
+            batch_name: r.get(2)?,
+            log_date: r.get(3)?,
+            eggs_collected: r.get(4)?,
+            eggs_remaining: r.get(5)?,
+            unusable_count: r.get(6)?,
+            crates_collected: r.get(7)?,
+            quality_grade: r.get(8)?,
+            is_sorted: r.get(9)?,
+            small_count: r.get(10)?,
+            medium_count: r.get(11)?,
+            large_count: r.get(12)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

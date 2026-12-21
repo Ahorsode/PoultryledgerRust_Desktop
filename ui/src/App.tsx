@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bird, CloudOff, Home, ShieldAlert, XCircle } from "lucide-react";
+import { Activity, Bird, CloudOff, Egg, Home, ShieldAlert, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
+import type { EggLogView } from "./bindings/EggLogView";
+import type { EggSettingsView } from "./bindings/EggSettingsView";
 import type { FlockView } from "./bindings/FlockView";
 import type { HouseView } from "./bindings/HouseView";
 import type { IsolationRoomView } from "./bindings/IsolationRoomView";
@@ -14,15 +16,17 @@ import { cn } from "./lib/format";
 import { ToastProvider } from "./components/toast";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
+import EggsPage from "./pages/Eggs";
 import MortalityPage from "./pages/Mortality";
 import QuarantinePage from "./pages/Quarantine";
 
-type Page = "flocks" | "houses" | "mortality" | "quarantine";
+type Page = "flocks" | "houses" | "eggs" | "mortality" | "quarantine";
 
 /** The web sidebar's Farm group, in its order (app-navigation.ts). */
 const NAV: Array<{ page: Page; label: string; Icon: typeof Bird; canView: (s: Session) => boolean }> = [
   { page: "flocks", label: "Livestock", Icon: Bird, canView: (s) => s.canViewFlocks },
   { page: "houses", label: "Houses", Icon: Home, canView: (s) => s.canViewHouses },
+  { page: "eggs", label: "Eggs", Icon: Egg, canView: (s) => s.canViewEggs },
   { page: "mortality", label: "Mortality", Icon: XCircle, canView: (s) => s.canViewMortality },
   { page: "quarantine", label: "Quarantine", Icon: Activity, canView: (s) => s.canViewMortality },
 ];
@@ -37,6 +41,8 @@ type Data = {
   reasons: MortalityReason[];
   mortality: MortalityLogView[];
   rooms: IsolationRoomView[];
+  eggSettings: EggSettingsView;
+  eggs: EggLogView[];
 };
 
 /** The web's /dashboard/unauthorized screen. */
@@ -76,7 +82,7 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms] = await Promise.all([
+      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs] = await Promise.all([
         api.appInfo(),
         api.session(),
         api.syncStatus(),
@@ -86,8 +92,10 @@ export default function App() {
         api.mortalityReasons(),
         api.mortalityList(),
         api.isolationRoomsList(),
+        api.eggSettings(),
+        api.eggList(),
       ]);
-      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms });
+      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs });
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -164,6 +172,14 @@ export default function App() {
                 rooms={data.rooms}
                 canEdit={session.canEditFlocks}
                 canManageHouses={session.canManageHouses}
+                onChanged={load}
+              />
+            ) : page === "eggs" ? (
+              <EggsPage
+                flocks={data.flocks}
+                logs={data.eggs}
+                settings={data.eggSettings}
+                canEdit={session.canEditEggs}
                 onChanged={load}
               />
             ) : page === "mortality" ? (

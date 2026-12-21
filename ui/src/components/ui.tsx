@@ -2,7 +2,7 @@
 // flocks/flock-ui.tsx, ui/Dialog.tsx) so the desktop looks the same.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Loader2, X } from "lucide-react";
+import { AlertCircle, Loader2, X } from "lucide-react";
 import { cn } from "../lib/format";
 
 export const fieldStyles = {
@@ -220,15 +220,67 @@ export function Segmented({
   );
 }
 
-export function FormSection({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+export function FormSection({
+  title,
+  hint,
+  aside,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="space-y-4">
-      <div>
-        <h3 className="text-[15px] font-semibold text-fg">{title}</h3>
-        {hint ? <p className="mt-0.5 text-sm text-fg-2">{hint}</p> : null}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-semibold text-fg">{title}</h3>
+          {hint ? <p className="mt-0.5 text-sm text-fg-2">{hint}</p> : null}
+        </div>
+        {aside ? <div className="shrink-0 text-sm text-fg-2">{aside}</div> : null}
       </div>
       {children}
     </section>
+  );
+}
+
+/** The web's FormError: a form-level message. */
+export function FormError({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return (
+    <div
+      role="alert"
+      className="flex items-start gap-2.5 rounded-lg border border-neg-solid/30 bg-neg-solid/10 px-3.5 py-3 text-sm leading-5 text-neg"
+    >
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <div className="min-w-0 font-medium">{children}</div>
+    </div>
+  );
+}
+
+/** The web's FormSummary / FormSummaryRow: totals under a form. */
+export function FormSummary({ children }: { children: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-fg/[0.08] bg-tile px-4 py-3">
+      <dl className="space-y-1.5">{children}</dl>
+    </div>
+  );
+}
+
+export function FormSummaryRow({ label, value, strong = false }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
+  return (
+    <div
+      className={cn(
+        "flex items-baseline justify-between gap-4",
+        strong && "[&:not(:first-child)]:mt-2 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-fg/[0.08] [&:not(:first-child)]:pt-2",
+      )}
+    >
+      <dt className={cn("min-w-0 text-sm", strong ? "font-medium text-fg" : "text-fg-2")}>{label}</dt>
+      <dd className={cn("shrink-0 text-right tabular-nums text-fg", strong ? "text-lg font-semibold" : "text-sm font-medium")}>
+        {value}
+      </dd>
+    </div>
   );
 }
 

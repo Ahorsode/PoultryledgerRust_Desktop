@@ -4,6 +4,7 @@
 //! The web app (`poultry-pms`) is the source of truth for every rule here.
 
 pub mod access;
+pub mod eggs;
 pub mod error;
 pub mod flock;
 pub mod house;
