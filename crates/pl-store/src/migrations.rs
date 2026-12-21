@@ -4,7 +4,7 @@
 use rusqlite_migration::{Migrations, M};
 
 pub(crate) fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1_SYNC_CORE)])
+    Migrations::new(vec![M::up(V1_SYNC_CORE), M::up(V2_FARM_CORE)])
 }
 
 /// Outbox of local mutations waiting to reach the server, and per-farm pull cursors.
@@ -29,4 +29,136 @@ CREATE TABLE sync_state (
     last_synced_at  TEXT,
     last_error      TEXT
 );
+"#;
+
+/// Local mirrors of the server tables for P2 (farms, people, houses, flocks).
+/// Table and column names are the Postgres ones from `prisma/schema.prisma`
+/// (`@@map` / `@map`, otherwise the Prisma field name), so a pulled row copies
+/// straight in. Money and JSON stay TEXT. No password or other secret columns.
+/// User ids carry no foreign key: `users` is only partly synced.
+const V2_FARM_CORE: &str = r#"
+CREATE TABLE app_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+CREATE TABLE users (
+    id            TEXT PRIMARY KEY,
+    firstname     TEXT,
+    surname       TEXT,
+    email         TEXT,
+    role          TEXT NOT NULL DEFAULT 'OWNER',
+    name          TEXT,
+    phone_number  TEXT,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+
+CREATE TABLE farms (
+    id                TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    location          TEXT,
+    country           TEXT,
+    capacity          INTEGER NOT NULL,
+    "createdAt"       TEXT NOT NULL,
+    "updatedAt"       TEXT NOT NULL,
+    "userId"          TEXT NOT NULL DEFAULT 'user_placeholder',
+    "subscriptionTier" TEXT NOT NULL DEFAULT 'BASIC',
+    plan_type         TEXT NOT NULL DEFAULT 'TEAM'
+);
+
+CREATE TABLE farm_members (
+    id                TEXT PRIMARY KEY,
+    "farmId"          TEXT NOT NULL REFERENCES farms (id),
+    "userId"          TEXT NOT NULL,
+    role              TEXT NOT NULL DEFAULT 'WORKER',
+    access_paused_at  TEXT,
+    "createdAt"       TEXT NOT NULL,
+    "updatedAt"       TEXT NOT NULL,
+    UNIQUE ("farmId", "userId")
+);
+
+CREATE TABLE user_permissions (
+    id                  TEXT PRIMARY KEY,
+    user_id             TEXT NOT NULL,
+    farm_id             TEXT NOT NULL REFERENCES farms (id) ON DELETE CASCADE,
+    can_view_finance    INTEGER NOT NULL DEFAULT 0,
+    can_edit_finance    INTEGER NOT NULL DEFAULT 0,
+    can_view_inventory  INTEGER NOT NULL DEFAULT 0,
+    can_edit_inventory  INTEGER NOT NULL DEFAULT 0,
+    can_view_batches    INTEGER NOT NULL DEFAULT 0,
+    can_edit_batches    INTEGER NOT NULL DEFAULT 0,
+    can_view_sales      INTEGER NOT NULL DEFAULT 0,
+    can_edit_sales      INTEGER NOT NULL DEFAULT 0,
+    can_view_eggs       INTEGER NOT NULL DEFAULT 0,
+    can_edit_eggs       INTEGER NOT NULL DEFAULT 0,
+    can_view_feeding    INTEGER NOT NULL DEFAULT 0,
+    can_edit_feeding    INTEGER NOT NULL DEFAULT 0,
+    can_view_houses     INTEGER NOT NULL DEFAULT 0,
+    can_edit_houses     INTEGER NOT NULL DEFAULT 0,
+    can_view_mortality  INTEGER NOT NULL DEFAULT 0,
+    can_edit_mortality  INTEGER NOT NULL DEFAULT 0,
+    can_view_health     INTEGER NOT NULL DEFAULT 0,
+    can_edit_health     INTEGER NOT NULL DEFAULT 0,
+    can_view_customers  INTEGER NOT NULL DEFAULT 0,
+    can_edit_customers  INTEGER NOT NULL DEFAULT 0,
+    can_view_team       INTEGER NOT NULL DEFAULT 0,
+    can_edit_team       INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (user_id, farm_id)
+);
+
+CREATE TABLE houses (
+    id                    TEXT PRIMARY KEY,
+    "farmId"              TEXT NOT NULL REFERENCES farms (id),
+    name                  TEXT NOT NULL,
+    capacity              INTEGER NOT NULL,
+    "currentTemperature"  TEXT,
+    "currentHumidity"     TEXT,
+    "userId"              TEXT NOT NULL DEFAULT 'user_placeholder',
+    "createdAt"           TEXT NOT NULL,
+    "updatedAt"           TEXT NOT NULL,
+    "isIsolation"         INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX houses_farm ON houses ("farmId");
+
+CREATE TABLE batches (
+    id                      TEXT PRIMARY KEY,
+    status                  TEXT NOT NULL DEFAULT 'active',
+    "arrivalDate"           TEXT NOT NULL,
+    "breedType"             TEXT NOT NULL,
+    "createdAt"             TEXT NOT NULL,
+    "currentCount"          INTEGER NOT NULL,
+    "houseId"               TEXT NOT NULL REFERENCES houses (id),
+    "initialCount"          INTEGER NOT NULL,
+    "updatedAt"             TEXT NOT NULL,
+    "userId"                TEXT NOT NULL DEFAULT 'user_placeholder',
+    "farmId"                TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id),
+    "batchName"             TEXT NOT NULL DEFAULT 'New Batch',
+    carriage_inward         TEXT,
+    "growthTargetOverride"  TEXT,
+    growth_target           TEXT,
+    "initialCostActual"     TEXT,
+    "initialCostCarriage"   TEXT,
+    "initialCostOther"      TEXT,
+    initial_actual_cost     TEXT,
+    initial_other_costs     TEXT,
+    "isolationCount"        INTEGER NOT NULL DEFAULT 0,
+    type                    TEXT NOT NULL DEFAULT 'POULTRY_BROILER',
+    local_batch_id          INTEGER,
+    is_deleted              INTEGER NOT NULL DEFAULT 0,
+    deleted_at              TEXT
+);
+CREATE INDEX batches_farm_deleted ON batches ("farmId", is_deleted);
+CREATE INDEX batches_house ON batches ("houseId");
+
+CREATE TABLE delete_logs (
+    id                TEXT PRIMARY KEY,
+    user_id           TEXT NOT NULL,
+    farm_id           TEXT NOT NULL,
+    table_name        TEXT NOT NULL,
+    deleted_data_csv  TEXT NOT NULL,
+    deleted_at        TEXT NOT NULL,
+    reason            TEXT
+);
+CREATE INDEX delete_logs_farm ON delete_logs (farm_id);
 "#;

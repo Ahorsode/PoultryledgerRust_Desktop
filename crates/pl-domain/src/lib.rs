@@ -3,10 +3,19 @@
 //!
 //! The web app (`poultry-pms`) is the source of truth for every rule here.
 
+pub mod access;
+pub mod error;
+pub mod flock;
+pub mod house;
 pub mod ids;
+pub mod livestock;
 pub mod money;
+pub mod mutation;
 pub mod role;
+pub mod time;
 
+pub use error::DomainError;
 pub use ids::new_id;
 pub use money::Money;
+pub use mutation::Mutation;
 pub use role::Role;

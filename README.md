@@ -54,8 +54,8 @@ npm --prefix ui ci
 | Watch while editing | `cargo install cargo-watch` then `cargo watch -x check -x test` |
 
 `check.ps1` runs, stopping at the first failure: `cargo fmt --check`, `cargo clippy -D warnings`,
-`cargo test`, a check that the generated TypeScript bindings are committed, `ui typecheck`,
-`ui build`, then in the web app `npm run type-check`, `npm run lint`, `npm run test:ci`.
+`cargo test`, a check that the generated TypeScript bindings are committed or staged, `ui typecheck`,
+`ui test`, `ui build`, then in the web app `npm run type-check`, `npm run lint`, `npm run test:ci`.
 
 ## Where data lives
 

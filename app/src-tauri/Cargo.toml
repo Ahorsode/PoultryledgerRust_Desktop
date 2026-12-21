@@ -14,7 +14,8 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 anyhow = "1.0.105"
-pl-store = { path = "../../crates/pl-store" }
+pl-domain = { version = "0.1.0", path = "../../crates/pl-domain" }
+pl-store = { path = "../../crates/pl-store", features = ["ts"] }
 serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2.13.1", features = [] }
 tracing = "0.1.44"

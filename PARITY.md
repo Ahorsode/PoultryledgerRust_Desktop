@@ -10,8 +10,8 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | Web route | Phase | Web commit | Desktop | Notes |
 |---|---|---|---|---|
 | `/dashboard` (executive dashboard) | P5 | 4ef981a | todo | |
-| `/dashboard/houses` | P2 | 4ef981a | todo | first end-to-end sync proof |
-| `/dashboard/flocks` | P2 | 4ef981a | todo | Livestock (`batches`); first end-to-end sync proof |
+| `/dashboard/houses` | P2 | 4ef981a | in progress | offline add/edit/delete done (owner/manager rule, FK refusal, copy); sync waits on the server decision |
+| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log; not yet: Manage link, mortality, quick sell, batch reports button, financial setup after add, double-click to manage |
 | `/dashboard/flocks/[id]` | P3 | 4ef981a | todo | flock detail |
 | `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/feed` | P3 | 4ef981a | todo | + feed formulations, feed source rules |
@@ -44,7 +44,7 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/profile` | P6 | 4ef981a | todo | |
 | `/dashboard/admin/logs` | P6 | 4ef981a | todo | farm audit log (edit/delete logs + trash), OWNER/MANAGER only |
 | `/dashboard/license-upgrade` | P6 | 4ef981a | todo | payment opens in system browser |
-| `/dashboard/unauthorized` | P2 | 4ef981a | todo | permission-gating screen |
+| `/dashboard/unauthorized` | P2 | 4ef981a | done | shown in place of a page the user may not view |
 
 ## Platform
 
@@ -53,7 +53,7 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | Tauri window, local SQLite (WAL, FK), migrations, logs | P0 | done | `pl-store`, `app/src-tauri` |
 | Design tokens from `globals.css` | P0 | done | copied verbatim to `ui/src/index.css` |
 | Server sync endpoints `/api/desktop/*` | P1 | todo | blocked: where the sync API lives (PROGRESS.md) |
-| Online / offline login, keyring, argon2id | P2 | todo | |
+| Online / offline login, keyring, argon2id | P2 | todo | blocked on the server decision; a local profile (owner of "My farm") stands in |
 | Sync engine (push / pull / rebase) | P2 | todo | outbox + `sync_state` tables exist (P0) |
 | Ed25519 license blob, read-only after grace | P1–P2 | todo | |
 | Out of scope | — | n/a | `/admin` console, marketing/legal pages, onboarding beyond sign-in + farm picker |

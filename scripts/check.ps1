@@ -47,19 +47,21 @@ Invoke-Step 'cargo fmt --check'  $desktop { cargo fmt --all --check }
 Invoke-Step 'cargo clippy'       $desktop { cargo clippy --workspace --all-targets -- -D warnings }
 Invoke-Step 'cargo test'         $desktop { cargo test --workspace }
 
-# ts-rs regenerates ui/src/bindings during cargo test; they must be committed.
+# ts-rs regenerates ui/src/bindings during cargo test; the result must match what is
+# in git (committed or staged). Unstaged or untracked changes mean the TS types drifted.
 if (Test-Path (Join-Path $desktop '.git')) {
   Invoke-Step 'bindings up to date' $desktop {
-    $changed = git status --porcelain -- ui/src/bindings
+    $changed = @(git diff --name-only -- ui/src/bindings) + @(git ls-files --others --exclude-standard -- ui/src/bindings)
     if ($changed) {
       Write-Host $changed
-      throw 'ui/src/bindings changed after cargo test: commit the regenerated TypeScript types'
+      throw 'ui/src/bindings changed after cargo test: stage or commit the regenerated TypeScript types'
     }
     $global:LASTEXITCODE = 0
   }
 }
 
 Invoke-Step 'ui typecheck' $desktop { npm --prefix ui run typecheck }
+Invoke-Step 'ui test'      $desktop { npm --prefix ui run test }
 Invoke-Step 'ui build'     $desktop { npm --prefix ui run build }
 
 # --- web app -----------------------------------------------------------------

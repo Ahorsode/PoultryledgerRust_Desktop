@@ -8,6 +8,12 @@
 
 mod migrations;
 
+pub mod apply;
+pub mod context;
+pub mod outbox;
+pub mod profile;
+pub mod views;
+
 use std::path::Path;
 
 use rusqlite::Connection;
@@ -64,6 +70,20 @@ impl Store {
     pub fn conn_mut(&mut self) -> &mut Connection {
         &mut self.conn
     }
+
+    /// Applies one user action and queues it for sync, in one transaction:
+    /// either both happen or neither does.
+    pub fn run_mutation(
+        &mut self,
+        ctx: &pl_domain::access::AuthContext,
+        m: pl_domain::Mutation,
+    ) -> std::result::Result<String, apply::ApplyError> {
+        let tx = self.conn.transaction()?;
+        let stored = apply::apply(&tx, ctx, m)?;
+        let mutation_id = outbox::append(&tx, &ctx.farm_id, &stored)?;
+        tx.commit()?;
+        Ok(mutation_id)
+    }
 }
 
 #[cfg(test)]
@@ -78,7 +98,7 @@ mod tests {
     #[test]
     fn opens_in_memory_with_foreign_keys() {
         let store = Store::open_in_memory().unwrap();
-        assert_eq!(store.schema_version().unwrap(), 1);
+        assert_eq!(store.schema_version().unwrap(), 2);
         let fk: i64 = store
             .conn()
             .pragma_query_value(None, "foreign_keys", |r| r.get(0))

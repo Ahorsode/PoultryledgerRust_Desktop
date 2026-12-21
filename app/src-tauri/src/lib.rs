@@ -11,6 +11,7 @@ use tauri::Manager;
 
 pub struct AppState {
     pub store: Mutex<pl_store::Store>,
+    pub profile: pl_store::profile::Profile,
     pub data_dir: std::path::PathBuf,
 }
 
@@ -30,16 +31,31 @@ pub fn run() {
             let guard = logging::init(&data_dir.join("logs"));
             app.manage(guard);
 
-            let store = pl_store::Store::open(&data_dir.join(DB_FILE))
+            let mut store = pl_store::Store::open(&data_dir.join(DB_FILE))
                 .context("opening the local database")?;
+            let profile = pl_store::profile::ensure(store.conn_mut())
+                .context("preparing the local profile")?;
             tracing::info!(dir = %data_dir.display(), "local database ready");
             app.manage(AppState {
                 store: Mutex::new(store),
+                profile,
                 data_dir,
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::app_info])
+        .invoke_handler(tauri::generate_handler![
+            commands::app_info,
+            commands::session,
+            commands::sync_status,
+            commands::houses_list,
+            commands::house_save,
+            commands::house_delete,
+            commands::livestock_catalog,
+            commands::flocks_list,
+            commands::flock_create,
+            commands::flock_update,
+            commands::flock_delete,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Poultry Ledger");
 }

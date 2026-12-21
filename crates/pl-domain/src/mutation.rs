@@ -1,0 +1,76 @@
+//! Every local write is a named mutation. The outbox stores `name` and
+//! `args_json`; the sync engine sends the same pair to the server.
+
+use serde::{Deserialize, Serialize};
+
+use crate::flock::{FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
+use crate::house::{HouseArgs, HouseDeleteArgs};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "name", content = "args")]
+pub enum Mutation {
+    #[serde(rename = "house.create")]
+    HouseCreate(HouseArgs),
+    #[serde(rename = "house.update")]
+    HouseUpdate(HouseArgs),
+    #[serde(rename = "house.delete")]
+    HouseDelete(HouseDeleteArgs),
+    #[serde(rename = "flock.create")]
+    FlockCreate(FlockCreateArgs),
+    #[serde(rename = "flock.update")]
+    FlockUpdate(FlockUpdateArgs),
+    #[serde(rename = "flock.delete")]
+    FlockDelete(FlockDeleteArgs),
+    #[serde(rename = "flock.restore")]
+    FlockRestore(FlockRestoreArgs),
+}
+
+impl Mutation {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Mutation::HouseCreate(_) => "house.create",
+            Mutation::HouseUpdate(_) => "house.update",
+            Mutation::HouseDelete(_) => "house.delete",
+            Mutation::FlockCreate(_) => "flock.create",
+            Mutation::FlockUpdate(_) => "flock.update",
+            Mutation::FlockDelete(_) => "flock.delete",
+            Mutation::FlockRestore(_) => "flock.restore",
+        }
+    }
+
+    /// The args alone, as stored in `outbox.args_json`.
+    pub fn args_json(&self) -> serde_json::Value {
+        let mut v = serde_json::to_value(self).expect("mutation serializes");
+        v.get_mut("args")
+            .map(serde_json::Value::take)
+            .unwrap_or_default()
+    }
+
+    /// Rebuilds a mutation from an outbox row.
+    pub fn from_outbox(name: &str, args_json: &str) -> serde_json::Result<Self> {
+        let args: serde_json::Value = serde_json::from_str(args_json)?;
+        serde_json::from_value(serde_json::json!({ "name": name, "args": args }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trips_through_the_outbox_shape() {
+        let m = Mutation::HouseCreate(HouseArgs {
+            id: "h1".into(),
+            name: "House 1".into(),
+            capacity: 2000,
+            at: "2026-12-18T09:00:00.000Z".into(),
+        });
+        assert_eq!(m.name(), "house.create");
+        let args = m.args_json().to_string();
+        assert_eq!(
+            args,
+            r#"{"at":"2026-12-18T09:00:00.000Z","capacity":2000,"id":"h1","name":"House 1"}"#
+        );
+        assert_eq!(Mutation::from_outbox(m.name(), &args).unwrap(), m);
+    }
+}

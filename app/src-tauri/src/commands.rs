@@ -1,13 +1,83 @@
 //! Tauri commands. Each has typed request/response structs; ts-rs exports
 //! them to `ui/src/bindings` during `cargo test` so the UI can't drift.
+//! Commands only translate: rules live in `pl-domain`, storage in `pl-store`.
 
-use serde::Serialize;
+use pl_domain::access::{Action, AuthContext, Module};
+use pl_domain::flock::{
+    FlockCreateArgs, FlockDeleteArgs, FlockUpdateArgs, GROWTH_TARGET_OPTIONS, STATUS_OPTIONS,
+};
+use pl_domain::house::{HouseArgs, HouseDeleteArgs};
+use pl_domain::livestock::{livestock_unit, LivestockType};
+use pl_domain::{new_id, time, DomainError, Mutation};
+use pl_store::apply::ApplyError;
+use pl_store::outbox::OutboxCounts;
+use pl_store::views::{self, FlockView, HouseView};
+use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
 
 use crate::AppState;
 
-/// Basic facts about this installation, shown on the start screen.
+// ---------------------------------------------------------------- errors
+
+/// Error returned to the UI. `field` names the form field when one is at fault.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct CommandError {
+    pub message: String,
+    pub field: Option<String>,
+}
+
+impl CommandError {
+    fn msg(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            field: None,
+        }
+    }
+}
+
+impl From<ApplyError> for CommandError {
+    fn from(e: ApplyError) -> Self {
+        match e {
+            ApplyError::Domain(DomainError::Invalid { field, message }) => Self {
+                message,
+                field: Some(field),
+            },
+            ApplyError::Domain(d) => Self::msg(d.to_string()),
+            ApplyError::Sqlite(e) => {
+                tracing::error!(error = %e, "local database error");
+                Self::msg("Something went wrong saving on this computer. Try again.")
+            }
+        }
+    }
+}
+
+impl From<pl_store::StoreError> for CommandError {
+    fn from(e: pl_store::StoreError) -> Self {
+        tracing::error!(error = %e, "local database error");
+        Self::msg("Something went wrong reading this computer's data.")
+    }
+}
+
+type Res<T> = Result<T, CommandError>;
+
+fn with_store<T>(
+    state: &State<'_, AppState>,
+    f: impl FnOnce(&mut pl_store::Store, &AuthContext) -> Res<T>,
+) -> Res<T> {
+    let mut store = state
+        .store
+        .lock()
+        .map_err(|_| CommandError::msg("database lock poisoned"))?;
+    let ctx =
+        pl_store::context::load(store.conn(), &state.profile.user_id, &state.profile.farm_id)?;
+    f(&mut store, &ctx)
+}
+
+// ---------------------------------------------------------------- app
+
+/// Basic facts about this installation.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -18,27 +88,299 @@ pub struct AppInfo {
     pub schema_version: i64,
 }
 
-/// Error type returned to the UI: a plain message.
-#[derive(Debug, Serialize, TS)]
-#[ts(export)]
-pub struct CommandError {
-    pub message: String,
+#[tauri::command]
+pub fn app_info(state: State<'_, AppState>) -> Res<AppInfo> {
+    with_store(&state, |store, _| {
+        Ok(AppInfo {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            data_dir: state.data_dir.display().to_string(),
+            schema_version: store.schema_version()?,
+        })
+    })
 }
 
-impl<E: std::fmt::Display> From<E> for CommandError {
-    fn from(err: E) -> Self {
-        Self {
-            message: err.to_string(),
-        }
+/// Who is using the app and what they may see and do (the page gates).
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Session {
+    /// True until online sign-in exists: data stays on this computer.
+    pub local_only: bool,
+    pub farm_name: String,
+    pub user_name: String,
+    pub role: String,
+    pub can_view_houses: bool,
+    /// `checkWorkerPermissions('houses', 'edit')`: shows the edit buttons.
+    pub can_edit_houses: bool,
+    /// Owner or MANAGER membership: what the house actions really require.
+    pub can_manage_houses: bool,
+    pub can_view_flocks: bool,
+    pub can_edit_flocks: bool,
+}
+
+#[tauri::command]
+pub fn session(state: State<'_, AppState>) -> Res<Session> {
+    with_store(&state, |store, ctx| {
+        let user_name: String = store
+            .conn()
+            .query_row(
+                "SELECT trim(coalesce(firstname, '') || ' ' || coalesce(surname, '')) FROM users WHERE id = ?1",
+                [&ctx.user_id],
+                |r| r.get(0),
+            )
+            .map_err(pl_store::StoreError::from)?;
+        Ok(Session {
+            local_only: true,
+            farm_name: state.profile.farm_name.clone(),
+            user_name,
+            role: ctx.role.to_string(),
+            can_view_houses: ctx.can(Module::Houses, Action::View),
+            can_edit_houses: ctx.can(Module::Houses, Action::Edit),
+            can_manage_houses: ctx.can_manage_houses(),
+            can_view_flocks: ctx.can(Module::Batches, Action::View),
+            can_edit_flocks: ctx.can(Module::Batches, Action::Edit),
+        })
+    })
+}
+
+/// Sync status for the status bar.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SyncStatus {
+    pub online: bool,
+    pub outbox: OutboxCounts,
+}
+
+#[tauri::command]
+pub fn sync_status(state: State<'_, AppState>) -> Res<SyncStatus> {
+    with_store(&state, |store, ctx| {
+        Ok(SyncStatus {
+            online: false,
+            outbox: pl_store::outbox::counts(store.conn(), &ctx.farm_id)?,
+        })
+    })
+}
+
+// ---------------------------------------------------------------- houses
+
+#[tauri::command]
+pub fn houses_list(state: State<'_, AppState>) -> Res<Vec<HouseView>> {
+    with_store(&state, |store, ctx| {
+        Ok(views::houses(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+/// Add (no `id`) or edit a house.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HouseInput {
+    pub id: Option<String>,
+    pub name: String,
+    #[ts(type = "number")]
+    pub capacity: i64,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Saved {
+    pub id: String,
+}
+
+#[tauri::command]
+pub fn house_save(state: State<'_, AppState>, input: HouseInput) -> Res<Saved> {
+    with_store(&state, |store, ctx| {
+        let (id, update) = match input.id {
+            Some(id) => (id, true),
+            None => (new_id(), false),
+        };
+        let args = HouseArgs {
+            id: id.clone(),
+            name: input.name,
+            capacity: input.capacity,
+            at: time::now(),
+        };
+        let m = if update {
+            Mutation::HouseUpdate(args)
+        } else {
+            Mutation::HouseCreate(args)
+        };
+        store.run_mutation(ctx, m)?;
+        Ok(Saved { id })
+    })
+}
+
+#[tauri::command]
+pub fn house_delete(state: State<'_, AppState>, id: String) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(ctx, Mutation::HouseDelete(HouseDeleteArgs { id }))?;
+        Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- flocks
+
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct Choice {
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LivestockCategory {
+    pub value: String,
+    pub label: String,
+    /// Plural unit for count fields, e.g. "broilers".
+    pub unit: String,
+    pub breeds: Vec<Choice>,
+}
+
+/// The option lists the flock forms use (`LIVESTOCK_CATEGORY_OPTIONS`, breeds, ...).
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LivestockCatalog {
+    pub categories: Vec<LivestockCategory>,
+    pub growth_targets: Vec<Choice>,
+    pub statuses: Vec<Choice>,
+}
+
+fn choices(pairs: &[(&str, &str)]) -> Vec<Choice> {
+    pairs
+        .iter()
+        .map(|(l, v)| Choice {
+            label: (*l).into(),
+            value: (*v).into(),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn livestock_catalog() -> LivestockCatalog {
+    LivestockCatalog {
+        categories: LivestockType::ALL
+            .iter()
+            .map(|t| LivestockCategory {
+                value: t.as_str().into(),
+                label: t.category_label().into(),
+                unit: livestock_unit(t.as_str()).into(),
+                breeds: choices(t.breeds()),
+            })
+            .collect(),
+        growth_targets: choices(&GROWTH_TARGET_OPTIONS),
+        statuses: choices(&STATUS_OPTIONS),
     }
 }
 
 #[tauri::command]
-pub fn app_info(state: State<'_, AppState>) -> Result<AppInfo, CommandError> {
-    let store = state.store.lock().map_err(|_| "database lock poisoned")?;
-    Ok(AppInfo {
-        version: env!("CARGO_PKG_VERSION").to_owned(),
-        data_dir: state.data_dir.display().to_string(),
-        schema_version: store.schema_version()?,
+pub fn flocks_list(state: State<'_, AppState>) -> Res<Vec<FlockView>> {
+    with_store(&state, |store, ctx| {
+        Ok(views::flocks(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+fn parse_type(value: &str) -> Res<LivestockType> {
+    LivestockType::parse(value).ok_or_else(|| CommandError {
+        message: "Choose the kind of livestock".into(),
+        field: Some("type".into()),
+    })
+}
+
+/// The "Add a flock" form.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FlockCreateInput {
+    pub house_id: String,
+    pub batch_name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub breed_type: String,
+    #[ts(type = "number")]
+    pub initial_count: i64,
+    /// `YYYY-MM-DD`.
+    pub arrival_date: String,
+}
+
+#[tauri::command]
+pub fn flock_create(state: State<'_, AppState>, input: FlockCreateInput) -> Res<Saved> {
+    let kind = parse_type(&input.kind)?;
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::FlockCreate(FlockCreateArgs {
+                id: id.clone(),
+                house_id: input.house_id,
+                batch_name: input.batch_name,
+                kind,
+                breed_type: input.breed_type,
+                initial_count: input.initial_count,
+                arrival_date: input.arrival_date,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+/// The "Edit unit" form.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FlockUpdateInput {
+    pub id: String,
+    pub house_id: String,
+    pub batch_name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub breed_type: String,
+    pub growth_target_override: String,
+    #[ts(type = "number")]
+    pub initial_count: i64,
+    pub arrival_date: String,
+    pub status: String,
+}
+
+#[tauri::command]
+pub fn flock_update(state: State<'_, AppState>, input: FlockUpdateInput) -> Res<()> {
+    let kind = parse_type(&input.kind)?;
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::FlockUpdate(FlockUpdateArgs {
+                id: input.id,
+                house_id: input.house_id,
+                batch_name: input.batch_name,
+                kind,
+                breed_type: input.breed_type,
+                growth_target_override: input.growth_target_override,
+                initial_count: input.initial_count,
+                arrival_date: input.arrival_date,
+                status: input.status,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn flock_delete(state: State<'_, AppState>, id: String, reason: String) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::FlockDelete(FlockDeleteArgs {
+                id,
+                reason,
+                delete_log_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
     })
 }

@@ -1,0 +1,425 @@
+// Shared controls, styled with the web's classes (form/styles.ts, quick-action.ts,
+// flocks/flock-ui.tsx, ui/Dialog.tsx) so the desktop looks the same.
+
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Loader2, X } from "lucide-react";
+import { cn } from "../lib/format";
+
+export const fieldStyles = {
+  label: "block text-sm font-medium leading-5 text-fg",
+  hint: "text-[13px] leading-5 text-fg-3",
+  error: "text-[13px] font-medium leading-5 text-neg",
+  control:
+    "block min-h-11 w-full rounded-lg border border-fg/[0.14] bg-page px-3.5 py-2.5 text-base leading-6 text-fg " +
+    "placeholder:text-fg-3 transition-[border-color,box-shadow] duration-150 " +
+    "hover:border-fg/25 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25 " +
+    "disabled:cursor-not-allowed disabled:opacity-60",
+  controlInvalid: "border-neg-solid hover:border-neg-solid focus:border-neg-solid focus:ring-neg-solid/25",
+};
+
+const QUICK_TONES = {
+  open: "text-accent bg-accent/10 border-accent/30 hover:bg-accent/20",
+  restore: "text-steel bg-steel/10 border-steel/30 hover:bg-steel/20",
+  edit: "text-steel bg-steel/10 border-steel/30 hover:bg-steel/20",
+  delete: "text-neg bg-neg/10 border-neg/30 hover:bg-neg/20",
+} as const;
+
+export function quickButtonClass(tone: keyof typeof QUICK_TONES): string {
+  return `inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-fg/30 disabled:cursor-not-allowed disabled:opacity-50 ${QUICK_TONES[tone]}`;
+}
+
+export const QUICK_ICON = { className: "h-5 w-5", strokeWidth: 1.75 } as const;
+
+type Variant = "accent" | "primary" | "secondary" | "outline" | "danger";
+
+const VARIANTS: Record<Variant, string> = {
+  accent: "bg-accent text-accent-fg hover:bg-accent/90",
+  primary: "bg-fg text-page hover:bg-fg/90",
+  secondary: "border border-fg/[0.08] bg-raised text-fg hover:bg-raised-2",
+  outline: "border border-fg/[0.14] bg-transparent text-fg hover:bg-fg/[0.04]",
+  danger: "bg-neg-solid text-white hover:bg-neg-solid/90",
+};
+
+export function buttonClass(variant: Variant = "secondary", className?: string): string {
+  return cn(
+    "inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-medium",
+    "transition-[background-color,color,border-color,transform] duration-150 active:scale-[0.98]",
+    "disabled:pointer-events-none disabled:opacity-50",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+    VARIANTS[variant],
+    className,
+  );
+}
+
+export function Button({
+  variant = "secondary",
+  isLoading,
+  loadingText,
+  className,
+  children,
+  type = "button",
+  disabled,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: Variant;
+  isLoading?: boolean;
+  loadingText?: ReactNode;
+}) {
+  return (
+    <button
+      type={type}
+      disabled={disabled || isLoading}
+      aria-busy={isLoading || undefined}
+      className={buttonClass(variant, className)}
+      {...props}
+    >
+      {isLoading ? (
+        <>
+          <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+          {loadingText ?? children}
+        </>
+      ) : (
+        children
+      )}
+    </button>
+  );
+}
+
+function FieldShell({
+  id,
+  label,
+  hint,
+  error,
+  required,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  error?: string | null;
+  required?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className={fieldStyles.label}>
+        {label}
+        {required ? <span className="text-fg-3"> *</span> : null}
+      </label>
+      {children}
+      {error ? (
+        <p role="alert" className={fieldStyles.error}>
+          {error}
+        </p>
+      ) : hint ? (
+        <p className={fieldStyles.hint}>{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+export function Input({
+  label,
+  hint,
+  error,
+  unit,
+  className,
+  ...props
+}: React.InputHTMLAttributes<HTMLInputElement> & {
+  label: string;
+  hint?: string;
+  error?: string | null;
+  unit?: string;
+}) {
+  const id = useId();
+  return (
+    <FieldShell id={id} label={label} hint={hint} error={error} required={props.required}>
+      <div className="relative">
+        <input
+          id={id}
+          aria-invalid={error ? true : undefined}
+          className={cn(fieldStyles.control, error && fieldStyles.controlInvalid, unit && "pr-20", className)}
+          {...props}
+        />
+        {unit ? (
+          <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-sm text-fg-3">
+            {unit}
+          </span>
+        ) : null}
+      </div>
+    </FieldShell>
+  );
+}
+
+export function Select({
+  label,
+  hint,
+  error,
+  options,
+  className,
+  ...props
+}: React.SelectHTMLAttributes<HTMLSelectElement> & {
+  label: string;
+  hint?: string;
+  error?: string | null;
+  options: Array<{ label: string; value: string }>;
+}) {
+  const id = useId();
+  return (
+    <FieldShell id={id} label={label} hint={hint} error={error} required={props.required}>
+      <select
+        id={id}
+        aria-invalid={error ? true : undefined}
+        className={cn(fieldStyles.control, error && fieldStyles.controlInvalid, className)}
+        {...props}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </FieldShell>
+  );
+}
+
+/** Two-option segmented control (the web's `Segmented`). */
+export function Segmented({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: Array<{ label: string; value: string }>;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <p className={fieldStyles.label}>{label}</p>
+      <div role="radiogroup" aria-label={label} className="inline-flex gap-1 rounded-lg border border-fg/[0.08] bg-card p-1">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "inline-flex h-8 items-center rounded-lg px-3 text-[13px] transition-colors",
+              value === o.value ? "bg-accent font-semibold text-accent-fg shadow-sm" : "text-fg-2 hover:bg-fg/[0.04] hover:text-fg",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function FormSection({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4">
+      <div>
+        <h3 className="text-[15px] font-semibold text-fg">{title}</h3>
+        {hint ? <p className="mt-0.5 text-sm text-fg-2">{hint}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function FormRow({ children }: { children: ReactNode }) {
+  return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>;
+}
+
+export function FormActions({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col-reverse gap-2 border-t border-fg/[0.08] pt-4 sm:flex-row sm:justify-end">{children}</div>;
+}
+
+/** Open dialogs, topmost last: Escape closes only the top one. */
+const openDialogs: symbol[] = [];
+
+/** Modal dialog: Escape and the backdrop close it unless `busy`. */
+export function Dialog({
+  isOpen,
+  onOpenChange,
+  title,
+  description,
+  busy,
+  children,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: ReactNode;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  const body = useRef<HTMLDivElement>(null);
+
+  // Latest props for the key handler, so callers may pass inline functions.
+  const latest = useRef({ busy, onOpenChange });
+  useEffect(() => {
+    latest.current = { busy, onOpenChange };
+  });
+
+  // Runs only when the dialog opens or closes: re-running it on every render
+  // would pull focus back to the first field while the user is typing.
+  useEffect(() => {
+    if (!isOpen) return;
+    const self = Symbol("dialog");
+    openDialogs.push(self);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || openDialogs.at(-1) !== self || latest.current.busy) return;
+      latest.current.onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKey);
+    // First field of the form, not the Close button in the header.
+    body.current?.querySelector<HTMLElement>("input, select, textarea, button")?.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      openDialogs.splice(openDialogs.indexOf(self), 1);
+    };
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/70" onClick={() => !busy && onOpenChange(false)} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-fg/[0.08] bg-card shadow-2xl"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-fg/[0.08] py-3 pl-5 pr-3">
+          <div className="min-w-0 py-1.5">
+            <h2 id={titleId} className="text-lg font-semibold leading-6 text-fg">
+              {title}
+            </h2>
+            {description ? <p className="mt-1 text-sm leading-5 text-fg-2">{description}</p> : null}
+          </div>
+          <button
+            type="button"
+            aria-label="Close"
+            disabled={busy}
+            onClick={() => onOpenChange(false)}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-fg-3 hover:bg-fg/[0.06] hover:text-fg"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div ref={body} className="custom-scrollbar overflow-y-auto p-5">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Yes/no question. The web uses `window.confirm`, which WebView2 titles "tauri.localhost says". */
+export function ConfirmDialog({
+  isOpen,
+  onClose,
+  onConfirm,
+  title,
+  message,
+  confirmLabel,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  message: string;
+  confirmLabel: string;
+}) {
+  return (
+    <Dialog isOpen={isOpen} onOpenChange={(open) => !open && onClose()} title={title}>
+      <div className="space-y-5">
+        <p className="text-sm text-fg-2">{message}</p>
+        <FormActions>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </FormActions>
+      </div>
+    </Dialog>
+  );
+}
+
+/** The web's DeleteConfirmationModal: asks for a reason (5+ characters). */
+export function DeleteConfirmationDialog({
+  isOpen,
+  onClose,
+  onConfirm,
+  itemName,
+  isLoading,
+  serverError,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  onConfirm: (reason: string) => void;
+  itemName: string;
+  isLoading?: boolean;
+  serverError?: string | null;
+}) {
+  const [reason, setReason] = useStateReset(isOpen, "");
+  const [error, setError] = useStateReset<string | null>(isOpen, null);
+
+  const confirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isLoading) return;
+    if (!reason.trim()) return setError("Enter a reason for deleting this item.");
+    if (reason.trim().length < 5) return setError("Add a few more words so the reason is clear.");
+    onConfirm(reason.trim());
+  };
+
+  return (
+    <Dialog
+      isOpen={isOpen}
+      onOpenChange={(open) => !open && onClose()}
+      busy={isLoading}
+      title="Delete this item?"
+      description="It will be moved to the trash. Tell us why you are deleting it so there is a record."
+    >
+      <form onSubmit={confirm} className="space-y-5">
+        <p className="rounded-lg bg-raised px-3.5 py-2.5 text-sm font-medium text-fg">{itemName}</p>
+        <Input
+          label="Reason for deleting"
+          value={reason}
+          onChange={(e) => {
+            setReason(e.target.value);
+            setError(null);
+          }}
+          placeholder="e.g. Entered twice, wrong amount, customer cancelled"
+          error={error ?? serverError}
+          required
+        />
+        <FormActions>
+          <Button variant="outline" onClick={onClose} disabled={isLoading}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="danger" isLoading={isLoading} loadingText="Deleting" disabled={!reason.trim()}>
+            Delete
+          </Button>
+        </FormActions>
+      </form>
+    </Dialog>
+  );
+}
+
+/** useState that resets to `initial` each time `key` becomes true. */
+function useStateReset<T>(key: boolean, initial: T): [T, (v: T) => void] {
+  const [value, setValue] = useState(initial);
+  const [lastKey, setLastKey] = useState(key);
+  if (key !== lastKey) {
+    setLastKey(key);
+    if (key) setValue(initial);
+  }
+  return [value, setValue];
+}

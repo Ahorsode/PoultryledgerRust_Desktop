@@ -1,6 +1,27 @@
 # Progress
 
-## Current phase: P0 – Scaffold & loop
+## Current phase: P2 (offline part) – Houses and Flocks
+
+The owner said "continue" without choosing how sync reaches the server, so the work went on with the
+option that changes neither the web app nor the live database: the offline core.
+
+### Done in P2 so far
+- SQLite v2 schema: `users` (no password), `farms`, `farm_members`, `user_permissions`, `houses`, `batches`,
+  `delete_logs`, `app_meta`, using the exact Postgres table/column names so pulled rows copy straight in.
+- `pl-domain`: `AuthContext` + `checkWorkerPermissions` port, the house owner/manager rule, livestock kinds,
+  breeds, `normalizeBreedValue`, labels, flock validation (RegisterBatchForm's messages), count sync on edit,
+  head-count maths, timestamps, and the `Mutation` enum (`house.create|update|delete`, `flock.create|update|delete|restore`).
+- `pl-store`: `run_mutation` = validate → permission → apply → outbox row, in one transaction; local profile;
+  read views with labels. Tests prove: rules and messages, rollback leaves no outbox row, restart keeps data
+  and queue, and replaying the outbox on another database gives identical rows (the basis of sync rebase).
+- Tauri commands with ts-rs types; UI: sidebar shell, local-mode banner, offline / pending-changes indicator,
+  Houses page and Livestock page.
+
+### Next
+- The server decision (see Questions), then online sign-in, pull/push and the end-to-end tests.
+- Without it: P3 daily operations (feed, eggs, mortality incl. isolation, health) offline.
+
+## P0 – Scaffold & loop (done)
 
 ### Done
 - Cargo workspace with `pl-domain`, `pl-store`, `pl-sync`, `pl-auth`, `pl-reports` and the Tauri 2 app.
@@ -36,6 +57,13 @@
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **Houses: edit buttons vs. permission.** On the web a WORKER with "edit houses" permission sees the
+  add/edit/delete buttons, but the server actions only allow the farm creator or a MANAGER, so every try
+  ends in "Unauthorized". The desktop copies this exactly (buttons shown, action refused). Intended?
+- **First vaccination on "Add a flock".** The web form has optional vaccination date/name fields but never
+  sends them to `createBatch`, so they are lost. The desktop leaves the fields out until this is settled.
+- **Deleting a house that has (even deleted) units** fails on the web with a generic "Failed to delete house";
+  the desktop matches. A clearer message would need a web change first.
 - **Server side of sync.** The owner said this project builds only the desktop app and uses the web app
   (`poultry-pms`) as the blueprint, so the web repo is not being changed. The prompt's P1 (migrations,
   `/api/desktop/*` endpoints, Ed25519 license blob) lives in the web app. Options: (a) allow those additive
