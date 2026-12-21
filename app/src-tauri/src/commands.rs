@@ -4,11 +4,16 @@
 
 use pl_domain::access::{Action, AuthContext, Module};
 use pl_domain::eggs::{EggCounts, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
+use pl_domain::feed::{
+    self, FeedType, FeedingCreateArgs, FeedingDeleteArgs, FeedingUpdateArgs, FormulationCreateArgs,
+    IngredientArgs, InventoryCreateArgs,
+};
 use pl_domain::flock::{
     FlockCreateArgs, FlockDeleteArgs, FlockUpdateArgs, GROWTH_TARGET_OPTIONS, STATUS_OPTIONS,
 };
 use pl_domain::house::{HouseArgs, HouseDeleteArgs};
 use pl_domain::livestock::{livestock_unit, LivestockType};
+use pl_domain::money::Quantity;
 use pl_domain::mortality::{
     self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
     IsolationRoomArgs, MORTALITY_REASONS,
@@ -17,7 +22,8 @@ use pl_domain::{new_id, time, DomainError, Mutation};
 use pl_store::apply::ApplyError;
 use pl_store::outbox::OutboxCounts;
 use pl_store::views::{
-    self, EggLogView, EggSettingsView, FlockView, HouseView, IsolationRoomView, MortalityLogView,
+    self, EggLogView, EggSettingsView, FeedEfficiencyView, FeedingLogView, FlockView,
+    FormulationView, HouseView, IsolationRoomView, MortalityLogView, StockItemView,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -127,6 +133,9 @@ pub struct Session {
     pub can_edit_mortality: bool,
     pub can_view_eggs: bool,
     pub can_edit_eggs: bool,
+    pub can_view_feeding: bool,
+    pub can_edit_feeding: bool,
+    pub can_edit_inventory: bool,
 }
 
 #[tauri::command]
@@ -154,6 +163,9 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_edit_mortality: ctx.can(Module::Mortality, Action::Edit),
             can_view_eggs: ctx.can(Module::Eggs, Action::View),
             can_edit_eggs: ctx.can(Module::Eggs, Action::Edit),
+            can_view_feeding: ctx.can(Module::Feeding, Action::View),
+            can_edit_feeding: ctx.can(Module::Feeding, Action::Edit),
+            can_edit_inventory: ctx.can(Module::Inventory, Action::Edit),
         })
     })
 }
@@ -633,6 +645,204 @@ pub fn egg_delete(state: State<'_, AppState>, id: String, reason: String) -> Res
         store.run_mutation(
             ctx,
             Mutation::EggDelete(EggDeleteArgs {
+                id,
+                reason,
+                delete_log_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- feed
+
+/// Everything the feed screen shows (`getFeedPageData`).
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeedData {
+    pub formulations: Vec<FormulationView>,
+    /// Items with stock left, every category (the screen picks the feed ones).
+    pub stock: Vec<StockItemView>,
+    pub logs: Vec<FeedingLogView>,
+    pub efficiency: Vec<FeedEfficiencyView>,
+    /// Feed stages for a new mix.
+    pub feed_types: Vec<Choice>,
+}
+
+#[tauri::command]
+pub fn feed_data(state: State<'_, AppState>) -> Res<FeedData> {
+    with_store(&state, |store, ctx| {
+        let conn = store.conn();
+        Ok(FeedData {
+            formulations: views::formulations(conn, &ctx.farm_id)?,
+            stock: views::stock_items(conn, &ctx.farm_id)?,
+            logs: views::feeding_logs(conn, &ctx.farm_id)?,
+            efficiency: views::feed_efficiency(conn, &ctx.farm_id)?,
+            feed_types: FeedType::ALL
+                .iter()
+                .map(|t| Choice {
+                    label: t.label().into(),
+                    value: t.as_str().into(),
+                })
+                .collect(),
+        })
+    })
+}
+
+/// A decimal typed in a number field; anything unreadable counts as zero (`Number('')`).
+fn quantity(text: &str) -> Quantity {
+    Quantity::from_db_text(text.trim()).unwrap_or(Quantity::ZERO)
+}
+
+/// The feed screen's "Add inventory item" form.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StockItemInput {
+    pub item_name: String,
+    pub stock_level: String,
+    pub unit: String,
+    pub category: String,
+}
+
+#[tauri::command]
+pub fn inventory_create(state: State<'_, AppState>, input: StockItemInput) -> Res<Saved> {
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::InventoryCreate(InventoryCreateArgs {
+                id: id.clone(),
+                item_name: input.item_name,
+                stock_level: quantity(&input.stock_level),
+                unit: input.unit,
+                category: Some(input.category),
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IngredientInput {
+    pub inventory_id: String,
+    pub bags: String,
+}
+
+/// `FeedFormulationForm`.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FormulationInput {
+    pub name: String,
+    #[serde(rename = "type")]
+    #[ts(type = "string")]
+    pub kind: FeedType,
+    pub ingredients: Vec<IngredientInput>,
+}
+
+#[tauri::command]
+pub fn formulation_create(state: State<'_, AppState>, input: FormulationInput) -> Res<Saved> {
+    let id = new_id();
+    let args = FormulationCreateArgs {
+        id: id.clone(),
+        name: input.name,
+        kind: input.kind,
+        target_livestock: Some(LivestockType::PoultryBroiler.as_str().into()),
+        ingredients: input
+            .ingredients
+            .into_iter()
+            .map(|i| IngredientArgs {
+                id: new_id(),
+                inventory_id: i.inventory_id,
+                quantity: quantity(&i.bags),
+            })
+            .collect(),
+        at: time::now(),
+    };
+    args.validate_form().map_err(ApplyError::from)?;
+    with_store(&state, |store, ctx| {
+        store.run_mutation(ctx, Mutation::FormulationCreate(args))?;
+        Ok(Saved { id })
+    })
+}
+
+/// `FeedForm`: the source is a stock item or a mix.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FeedingInput {
+    pub batch_id: String,
+    pub feed_type_id: Option<String>,
+    pub formulation_id: Option<String>,
+    pub amount_consumed: String,
+    /// `YYYY-MM-DD`.
+    pub log_date: String,
+}
+
+#[tauri::command]
+pub fn feeding_create(state: State<'_, AppState>, input: FeedingInput) -> Res<Saved> {
+    let amount = quantity(&input.amount_consumed);
+    feed::validate_feeding_form(
+        &input.batch_id,
+        &input.feed_type_id,
+        &input.formulation_id,
+        amount,
+    )
+    .map_err(ApplyError::from)?;
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::FeedingCreate(FeedingCreateArgs {
+                id: id.clone(),
+                batch_id: input.batch_id,
+                feed_type_id: input.feed_type_id,
+                formulation_id: input.formulation_id,
+                amount_consumed: amount,
+                log_date: input.log_date,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+#[tauri::command]
+pub fn feeding_update(state: State<'_, AppState>, id: String, input: FeedingInput) -> Res<()> {
+    let amount = quantity(&input.amount_consumed);
+    feed::validate_feeding_form(
+        &input.batch_id,
+        &input.feed_type_id,
+        &input.formulation_id,
+        amount,
+    )
+    .map_err(ApplyError::from)?;
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::FeedingUpdate(FeedingUpdateArgs {
+                id,
+                feed_type_id: input.feed_type_id.filter(|s| !s.is_empty()),
+                amount_consumed: amount,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn feeding_delete(state: State<'_, AppState>, id: String, reason: String) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::FeedingDelete(FeedingDeleteArgs {
                 id,
                 reason,
                 delete_log_id: new_id(),

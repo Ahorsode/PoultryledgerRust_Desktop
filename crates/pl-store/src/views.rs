@@ -363,6 +363,249 @@ pub fn egg_logs(conn: &Connection, farm_id: &str) -> Result<Vec<EggLogView>> {
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
+/// A stock item with stock left (`loadFeedDynamicData`'s inventory).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct StockItemView {
+    pub id: String,
+    pub item_name: String,
+    /// Exact decimal as text, e.g. "12.5".
+    pub stock_level: String,
+    pub unit: String,
+    pub category: Option<String>,
+    pub egg_category_id: Option<String>,
+    /// `isFeedCategory(category)`.
+    pub is_feed: bool,
+    /// `isLowStock(item)`.
+    pub is_low_stock: bool,
+}
+
+/// Items not deleted with stock above zero, by name (the feed page's inventory).
+pub fn stock_items(conn: &Connection, farm_id: &str) -> Result<Vec<StockItemView>> {
+    use pl_domain::feed::{is_feed_category, is_low_stock};
+    use pl_domain::money::Quantity;
+    let mut stmt = conn.prepare(
+        r#"SELECT id, "itemName", "stockLevel", unit, category, "eggCategoryId", "reorderLevel"
+           FROM inventory WHERE "farmId" = ?1 AND is_deleted = 0
+           ORDER BY "itemName" ASC, rowid ASC"#,
+    )?;
+    let rows = stmt.query_map([farm_id], |r| {
+        let level: String = r.get(2)?;
+        let reorder: Option<String> = r.get(6)?;
+        let category: Option<String> = r.get(4)?;
+        let stock = Quantity::from_db_text(&level).unwrap_or(Quantity::ZERO);
+        let reorder = reorder.and_then(|t| Quantity::from_db_text(&t).ok());
+        Ok(StockItemView {
+            id: r.get(0)?,
+            item_name: r.get(1)?,
+            stock_level: stock.to_db_text(),
+            unit: r.get(3)?,
+            is_feed: is_feed_category(category.as_deref()),
+            category,
+            egg_category_id: r.get(5)?,
+            is_low_stock: is_low_stock(stock, reorder),
+        })
+    })?;
+    let items: Vec<StockItemView> = rows.collect::<std::result::Result<_, _>>()?;
+    Ok(items
+        .into_iter()
+        .filter(|i| Quantity::from_db_text(&i.stock_level).is_ok_and(|q| q > Quantity::ZERO))
+        .collect())
+}
+
+/// One ingredient line of a feed mix.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct IngredientView {
+    pub id: String,
+    pub item_name: String,
+    pub quantity: String,
+}
+
+/// A feed mix (`FeedFormulation` with its ingredients).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct FormulationView {
+    pub id: String,
+    pub name: String,
+    /// `FeedType` value, e.g. `STARTER`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub stock_level: String,
+    pub ingredients: Vec<IngredientView>,
+}
+
+pub fn formulations(conn: &Connection, farm_id: &str) -> Result<Vec<FormulationView>> {
+    use pl_domain::money::Quantity;
+    let norm = |t: String| {
+        Quantity::from_db_text(&t)
+            .map(|q| q.to_db_text())
+            .unwrap_or(t)
+    };
+    let mut stmt = conn.prepare(
+        r#"SELECT id, name, type, "stockLevel" FROM feed_formulations
+           WHERE "farmId" = ?1 ORDER BY rowid"#,
+    )?;
+    let mut list: Vec<FormulationView> = stmt
+        .query_map([farm_id], |r| {
+            Ok(FormulationView {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                kind: r.get(2)?,
+                stock_level: norm(r.get(3)?),
+                ingredients: Vec::new(),
+            })
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut ing = conn.prepare(
+        r#"SELECT f.id, i."itemName", f.quantity FROM feed_formulation_ingredients f
+           JOIN inventory i ON i.id = f."inventoryId"
+           WHERE f."formulationId" = ?1 ORDER BY f.rowid"#,
+    )?;
+    for f in &mut list {
+        f.ingredients = ing
+            .query_map([&f.id], |r| {
+                Ok(IngredientView {
+                    id: r.get(0)?,
+                    item_name: r.get(1)?,
+                    quantity: norm(r.get(2)?),
+                })
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+    }
+    Ok(list)
+}
+
+/// One row of "Feeding history".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct FeedingLogView {
+    pub id: String,
+    pub batch_id: Option<String>,
+    pub batch_name: Option<String>,
+    pub breed_label: Option<String>,
+    pub feed_type_id: Option<String>,
+    pub formulation_id: Option<String>,
+    /// Stock item name, else the mix name, else "Feed".
+    pub feed_label: String,
+    pub amount_consumed: String,
+    pub log_date: String,
+    /// "Firstname Surname", or "—".
+    pub logged_by: String,
+}
+
+/// The 100 latest feedings not deleted, newest first.
+pub fn feeding_logs(conn: &Connection, farm_id: &str) -> Result<Vec<FeedingLogView>> {
+    use pl_domain::money::Quantity;
+    let mut stmt = conn.prepare(
+        r#"SELECT l.id, l.batch_id, b."batchName", b."breedType", l.feed_type_id, l.formulation_id,
+                  i."itemName", f.name, l.amount_consumed, l.log_date, u.firstname, u.surname
+           FROM daily_feeding_logs l
+           LEFT JOIN batches b ON b.id = l.batch_id
+           LEFT JOIN inventory i ON i.id = l.feed_type_id
+           LEFT JOIN feed_formulations f ON f.id = l.formulation_id
+           LEFT JOIN users u ON u.id = l.user_id
+           WHERE l."farmId" = ?1 AND l.is_deleted = 0
+           ORDER BY l.log_date DESC, l.id DESC LIMIT 100"#,
+    )?;
+    let rows = stmt.query_map([farm_id], |r| {
+        let item: Option<String> = r.get(6)?;
+        let mix: Option<String> = r.get(7)?;
+        let amount: String = r.get(8)?;
+        let first: Option<String> = r.get(10)?;
+        let last: Option<String> = r.get(11)?;
+        let by = [first, last]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let breed: Option<String> = r.get(3)?;
+        Ok(FeedingLogView {
+            id: r.get(0)?,
+            batch_id: r.get(1)?,
+            batch_name: r.get(2)?,
+            breed_label: breed
+                .filter(|b| !b.is_empty())
+                .map(|b| breed_display_name(&b)),
+            feed_type_id: r.get(4)?,
+            formulation_id: r.get(5)?,
+            feed_label: item
+                .filter(|s| !s.is_empty())
+                .or(mix.filter(|s| !s.is_empty()))
+                .unwrap_or_else(|| "Feed".into()),
+            amount_consumed: Quantity::from_db_text(&amount)
+                .map(|q| q.to_db_text())
+                .unwrap_or(amount),
+            log_date: r.get(9)?,
+            logged_by: if by.is_empty() { "—".into() } else { by },
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// One card of "Feed conversion (FCR)".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct FeedEfficiencyView {
+    pub id: String,
+    pub name: String,
+    pub total_feed: String,
+    pub fcr: String,
+    /// Latest average weight in kg, "0" without one.
+    pub current_weight: String,
+}
+
+/// Every active flock (the web does not skip deleted ones here), with all its
+/// feed logged and its last two weighings.
+pub fn feed_efficiency(conn: &Connection, farm_id: &str) -> Result<Vec<FeedEfficiencyView>> {
+    use pl_domain::feed::fcr;
+    use pl_domain::money::Quantity;
+    let q = |t: String| Quantity::from_db_text(&t).unwrap_or(Quantity::ZERO);
+    let mut stmt = conn.prepare(
+        r#"SELECT id, "batchName", "currentCount" FROM batches
+           WHERE "farmId" = ?1 AND status = 'active' ORDER BY rowid"#,
+    )?;
+    let flocks: Vec<(String, Option<String>, i64)> = stmt
+        .query_map([farm_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<std::result::Result<_, _>>()?;
+    let mut feed =
+        conn.prepare("SELECT amount_consumed FROM daily_feeding_logs WHERE batch_id = ?1")?;
+    let mut weights = conn.prepare(
+        r#"SELECT "averageWeight" FROM weight_records WHERE "batchId" = ?1
+           ORDER BY "logDate" DESC, rowid DESC LIMIT 2"#,
+    )?;
+    let mut out = Vec::with_capacity(flocks.len());
+    for (id, name, count) in flocks {
+        let total = feed
+            .query_map([&id], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .fold(Quantity::ZERO, |sum, t| sum + q(t));
+        let w: Vec<Quantity> = weights
+            .query_map([&id], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?
+            .into_iter()
+            .map(q)
+            .collect();
+        out.push(FeedEfficiencyView {
+            name: name
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("Batch {id}")),
+            total_feed: total.to_db_text(),
+            fcr: fcr(total, &w, count),
+            current_weight: w.first().copied().unwrap_or(Quantity::ZERO).to_db_text(),
+            id,
+        });
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

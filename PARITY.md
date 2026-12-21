@@ -14,7 +14,7 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick); not yet: Manage link, quick sell, batch reports button, financial setup after add, double-click to manage |
 | `/dashboard/flocks/[id]` | P3 | 4ef981a | todo | flock detail |
 | `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
-| `/dashboard/feed` | P3 | 4ef981a | todo | + feed formulations, feed source rules |
+| `/dashboard/feed` | P3 | f120852 | done | log / edit / delete feedings from stock or a mix, feed mixes, FCR, active mixes, inventory check, ingredient usage, history; "Add feed stock" opens the feed folder's InventoryForm (the web goes to /dashboard/inventory, P4) |
 | `/dashboard/feed/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/eggs` | P3 | f120852 | done | log / edit / delete collections, "Unsorted" category and egg stock item, layer flocks, today tray, stock filter; not yet: Sales tab (P4), CSV/PDF downloads, Egg analytics link, Open batch link |
 | `/dashboard/eggs/analytics` | P5 | 4ef981a | todo | |

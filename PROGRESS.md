@@ -10,6 +10,10 @@
   `inventory`, `egg_production`). Good eggs go into the "Eggs (Unsorted)" stock item as on the web. Farm
   settings fall back to the web defaults (30 per crate, crates, unsorted) until a Settings screen exists.
   Clicked through in a debug build: not yet (the screen was in use); covered by Rust and UI tests.
+- Feed: `inventory.create`, `feed_formulation.create`, `feeding.create` / `.update` / `.delete`; schema v5
+  (`feed_formulations`, `feed_formulation_ingredients`, `daily_feeding_logs`, `weight_records`). Stock and
+  mix levels move exactly as the web's decrements; stock checks run when the change is applied, as on the
+  server. FCR reads `weight_records`, which get a screen with the weights work.
 - Order for the rest of P3: then a feed-only slice of Inventory (the feed and health forms take their
   items from stock), then feed, then health schedules, weights, climate and the flock detail page.
 
@@ -70,6 +74,12 @@ option that changes neither the web app nor the live database: the offline core.
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **Feeding logs have no permission check** in `createFeedingLog` / `updateFeedingLog` / `deleteFeedingLog`
+  (only the page hides the buttons), and `updateFeedingLog` matches on `id` without the farm. The desktop
+  keeps the missing permission check but scopes edits to the farm.
+- **The FCR card** sums every feeding of an active flock, deleted ones included, and lists deleted flocks
+  that are still `active`. The desktop copies this.
+- **Editing or deleting a feeding** does not put the feed back in stock on the web; nor here.
 - **Deleted egg collections still show on `/dashboard/eggs`**: `getAllEggProduction` has no
   `isDeleted: false` filter, so a deleted row stays in the list and its eggs still count in the totals.
   The desktop hides deleted rows. Say if you want the web's behaviour instead.

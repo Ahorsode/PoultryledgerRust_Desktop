@@ -4,6 +4,10 @@ import type { CommandError } from "../bindings/CommandError";
 import type { EggInput } from "../bindings/EggInput";
 import type { EggLogView } from "../bindings/EggLogView";
 import type { EggSettingsView } from "../bindings/EggSettingsView";
+import type { FeedData } from "../bindings/FeedData";
+import type { FeedingInput } from "../bindings/FeedingInput";
+import type { FormulationInput } from "../bindings/FormulationInput";
+import type { StockItemInput } from "../bindings/StockItemInput";
 import type { FlockCreateInput } from "../bindings/FlockCreateInput";
 import type { FlockUpdateInput } from "../bindings/FlockUpdateInput";
 import type { FlockView } from "../bindings/FlockView";
@@ -62,4 +66,11 @@ export const api = {
   eggCreate: (batchId: string, input: EggInput) => invoke<Saved>("egg_create", { batchId, input }),
   eggUpdate: (id: string, input: EggInput) => invoke<null>("egg_update", { id, input }),
   eggDelete: (id: string, reason: string) => invoke<null>("egg_delete", { id, reason }),
+
+  feedData: () => invoke<FeedData>("feed_data"),
+  inventoryCreate: (input: StockItemInput) => invoke<Saved>("inventory_create", { input }),
+  formulationCreate: (input: FormulationInput) => invoke<Saved>("formulation_create", { input }),
+  feedingCreate: (input: FeedingInput) => invoke<Saved>("feeding_create", { input }),
+  feedingUpdate: (id: string, input: FeedingInput) => invoke<null>("feeding_update", { id, input }),
+  feedingDelete: (id: string, reason: string) => invoke<null>("feeding_delete", { id, reason }),
 };

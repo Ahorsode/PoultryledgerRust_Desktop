@@ -4,6 +4,10 @@
 
 use pl_domain::access::AuthContext;
 use pl_domain::eggs::{self, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
+use pl_domain::feed::{
+    self, FeedingCreateArgs, FeedingDeleteArgs, FeedingUpdateArgs, FormulationCreateArgs,
+    InventoryCreateArgs,
+};
 use pl_domain::flock::{self, FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use pl_domain::house::{self, HouseArgs, HouseDeleteArgs};
 use pl_domain::mortality::{
@@ -53,6 +57,13 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::EggCreate(a) => Mutation::EggCreate(egg_create(tx, ctx, a)?),
         Mutation::EggUpdate(a) => Mutation::EggUpdate(egg_update(tx, ctx, a)?),
         Mutation::EggDelete(a) => Mutation::EggDelete(egg_delete(tx, ctx, a)?),
+        Mutation::InventoryCreate(a) => Mutation::InventoryCreate(inventory_create(tx, ctx, a)?),
+        Mutation::FormulationCreate(a) => {
+            Mutation::FormulationCreate(formulation_create(tx, ctx, a)?)
+        }
+        Mutation::FeedingCreate(a) => Mutation::FeedingCreate(feeding_create(tx, ctx, a)?),
+        Mutation::FeedingUpdate(a) => Mutation::FeedingUpdate(feeding_update(tx, ctx, a)?),
+        Mutation::FeedingDelete(a) => Mutation::FeedingDelete(feeding_delete(tx, ctx, a)?),
     })
 }
 
@@ -634,6 +645,271 @@ fn egg_delete(tx: &Transaction<'_>, ctx: &AuthContext, a: EggDeleteArgs) -> Resu
     let n = or_fail(
         tx.execute(
             r#"UPDATE egg_production SET is_deleted = 1, deleted_at = ?3
+               WHERE id = ?1 AND "farmId" = ?2"#,
+            params![a.id, ctx.farm_id, a.at],
+        ),
+        fail,
+    )?;
+    if n == 0 {
+        return Err(DomainError::failed(fail).into());
+    }
+    Ok(a)
+}
+
+// ---------------------------------------------------------------- feed
+
+fn read_quantity(text: &str) -> Money {
+    Money::from_db_text(text).unwrap_or(Money::ZERO)
+}
+
+fn inventory_create(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: InventoryCreateArgs,
+) -> Result<InventoryCreateArgs> {
+    feed::authorize_inventory(ctx)?;
+    or_fail(
+        tx.execute(
+            r#"INSERT INTO inventory (id, "itemName", "stockLevel", unit, category, "userId",
+                   "createdAt", "updatedAt", "farmId")
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)"#,
+            params![
+                a.id,
+                a.item_name,
+                a.stock_level.to_db_text(),
+                a.unit,
+                a.category,
+                ctx.user_id,
+                a.at,
+                ctx.farm_id
+            ],
+        ),
+        feed::ITEM_CREATE_FAILED,
+    )?;
+    Ok(a)
+}
+
+/// A stock item or feed mix's name and stock, if it belongs to this farm.
+fn stock_row(
+    tx: &Transaction<'_>,
+    sql: &str,
+    id: &str,
+    farm_id: &str,
+    fail: &str,
+) -> Result<Option<(String, Money)>> {
+    let row: Option<(String, String)> = or_fail(
+        tx.query_row(sql, params![id, farm_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional(),
+        fail,
+    )?;
+    Ok(row.map(|(name, level)| (name, read_quantity(&level))))
+}
+
+const INVENTORY_STOCK: &str = r#"SELECT "itemName", "stockLevel" FROM inventory WHERE id = ?1 AND "farmId" = ?2 AND is_deleted = 0"#;
+const INGREDIENT_STOCK: &str =
+    r#"SELECT "itemName", "stockLevel" FROM inventory WHERE id = ?1 AND "farmId" = ?2"#;
+const FORMULATION_STOCK: &str =
+    r#"SELECT name, "stockLevel" FROM feed_formulations WHERE id = ?1 AND "farmId" = ?2"#;
+
+fn take_stock(
+    tx: &Transaction<'_>,
+    table: &str,
+    id: &str,
+    level: Money,
+    at: &str,
+    fail: &str,
+) -> Result<()> {
+    let sql = format!(r#"UPDATE {table} SET "stockLevel" = ?2, "updatedAt" = ?3 WHERE id = ?1"#);
+    or_fail(tx.execute(&sql, params![id, level.to_db_text(), at]), fail)?;
+    Ok(())
+}
+
+fn formulation_create(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: FormulationCreateArgs,
+) -> Result<FormulationCreateArgs> {
+    let a = a.validate()?;
+    let fail = feed::FORMULATION_CREATE_FAILED;
+    for ing in &a.ingredients {
+        let (name, stock) = stock_row(tx, INGREDIENT_STOCK, &ing.inventory_id, &ctx.farm_id, fail)?
+            .ok_or_else(|| DomainError::failed(feed::INGREDIENT_NOT_FOUND))?;
+        if stock < ing.quantity {
+            return Err(DomainError::failed(feed::insufficient_ingredient(&name, stock)).into());
+        }
+    }
+    or_fail(
+        tx.execute(
+            r#"INSERT INTO feed_formulations (id, "farmId", name, "createdAt", "updatedAt",
+                   "targetLivestock", type, "stockLevel")
+               VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7)"#,
+            params![
+                a.id,
+                ctx.farm_id,
+                a.name,
+                a.at,
+                a.target_livestock,
+                a.kind.as_str(),
+                a.total_bags().to_db_text()
+            ],
+        ),
+        fail,
+    )?;
+    for ing in &a.ingredients {
+        or_fail(
+            tx.execute(
+                r#"INSERT INTO feed_formulation_ingredients (id, "formulationId", "inventoryId", quantity, unit)
+                   VALUES (?1, ?2, ?3, ?4, 'bag')"#,
+                params![ing.id, a.id, ing.inventory_id, ing.quantity.to_db_text()],
+            ),
+            fail,
+        )?;
+    }
+    // Re-read each level so an item listed twice is taken from twice, as the web's decrements do.
+    for ing in &a.ingredients {
+        let (_, stock) = stock_row(tx, INGREDIENT_STOCK, &ing.inventory_id, &ctx.farm_id, fail)?
+            .ok_or_else(|| DomainError::failed(fail))?;
+        take_stock(
+            tx,
+            "inventory",
+            &ing.inventory_id,
+            stock - ing.quantity,
+            &a.at,
+            fail,
+        )?;
+    }
+    Ok(a)
+}
+
+fn feeding_create(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: FeedingCreateArgs,
+) -> Result<FeedingCreateArgs> {
+    let (a, log_date) = a.validate()?;
+    let fail = feed::LOG_CREATE_FAILED;
+    let batch: Option<i64> = or_fail(
+        tx.query_row(
+            r#"SELECT 1 FROM batches WHERE id = ?1 AND "farmId" = ?2 AND is_deleted = 0"#,
+            params![a.batch_id, ctx.farm_id],
+            |r| r.get(0),
+        )
+        .optional(),
+        fail,
+    )?;
+    if batch.is_none() {
+        return Err(DomainError::failed(feed::BATCH_NOT_FOUND).into());
+    }
+    let source = if let Some(item) = &a.feed_type_id {
+        let (name, stock) = stock_row(tx, INVENTORY_STOCK, item, &ctx.farm_id, fail)?
+            .ok_or_else(|| DomainError::failed(feed::ITEM_NOT_FOUND))?;
+        ("inventory", item, name, stock)
+    } else {
+        let mix = a
+            .formulation_id
+            .as_ref()
+            .expect("validated: a source is set");
+        let (name, stock) = stock_row(tx, FORMULATION_STOCK, mix, &ctx.farm_id, fail)?
+            .ok_or_else(|| DomainError::failed(feed::FORMULATION_NOT_FOUND))?;
+        ("feed_formulations", mix, name, stock)
+    };
+    let (table, source_id, name, stock) = source;
+    if stock < a.amount_consumed {
+        return Err(DomainError::failed(feed::insufficient_feed(&name, stock)).into());
+    }
+    or_fail(
+        tx.execute(
+            r#"INSERT INTO daily_feeding_logs (id, batch_id, feed_type_id, amount_consumed, log_date,
+                   user_id, "farmId", formulation_id)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"#,
+            params![
+                a.id,
+                a.batch_id,
+                a.feed_type_id,
+                a.amount_consumed.to_db_text(),
+                log_date,
+                ctx.user_id,
+                ctx.farm_id,
+                a.formulation_id
+            ],
+        ),
+        fail,
+    )?;
+    take_stock(tx, table, source_id, stock - a.amount_consumed, &a.at, fail)?;
+    Ok(a)
+}
+
+/// Like the web, an edit changes the amount and stock item only; stock is not adjusted.
+fn feeding_update(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: FeedingUpdateArgs,
+) -> Result<FeedingUpdateArgs> {
+    let fail = feed::LOG_UPDATE_FAILED;
+    let n = or_fail(
+        tx.execute(
+            r#"UPDATE daily_feeding_logs SET amount_consumed = ?3, feed_type_id = ?4
+               WHERE id = ?1 AND "farmId" = ?2"#,
+            params![
+                a.id,
+                ctx.farm_id,
+                a.amount_consumed.to_db_text(),
+                a.feed_type_id
+            ],
+        ),
+        fail,
+    )?;
+    if n == 0 {
+        return Err(DomainError::failed(fail).into());
+    }
+    Ok(a)
+}
+
+fn feeding_json(tx: &Transaction<'_>, id: &str, farm_id: &str) -> rusqlite::Result<Option<Value>> {
+    tx.query_row(
+        r#"SELECT id, batch_id, feed_type_id, amount_consumed, log_date, user_id, "farmId",
+                  formulation_id, is_deleted, deleted_at
+           FROM daily_feeding_logs WHERE id = ?1 AND "farmId" = ?2"#,
+        params![id, farm_id],
+        |r| {
+            Ok(json!({
+                "id": r.get::<_, String>(0)?,
+                "batchId": r.get::<_, Option<String>>(1)?,
+                "feedTypeId": r.get::<_, Option<String>>(2)?,
+                "amountConsumed": r.get::<_, String>(3)?,
+                "logDate": r.get::<_, String>(4)?,
+                "userId": r.get::<_, Option<String>>(5)?,
+                "farmId": r.get::<_, String>(6)?,
+                "formulationId": r.get::<_, Option<String>>(7)?,
+                "isDeleted": r.get::<_, bool>(8)?,
+                "deletedAt": r.get::<_, Option<String>>(9)?,
+            }))
+        },
+    )
+    .optional()
+}
+
+/// Soft delete with a reason. Like the web, the feed is not put back in stock.
+fn feeding_delete(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: FeedingDeleteArgs,
+) -> Result<FeedingDeleteArgs> {
+    let a = a.validate()?;
+    let fail = feed::LOG_DELETE_FAILED;
+    if let Some(row) = or_fail(feeding_json(tx, &a.id, &ctx.farm_id), fail)? {
+        or_fail(
+            tx.execute(
+                "INSERT INTO delete_logs (id, user_id, farm_id, table_name, deleted_data_csv, deleted_at, reason)
+                 VALUES (?1, ?2, ?3, 'feeding_logs', ?4, ?5, ?6)",
+                params![a.delete_log_id, ctx.user_id, ctx.farm_id, row.to_string(), a.at, a.reason],
+            ),
+            fail,
+        )?;
+    }
+    let n = or_fail(
+        tx.execute(
+            r#"UPDATE daily_feeding_logs SET is_deleted = 1, deleted_at = ?3
                WHERE id = ?1 AND "farmId" = ?2"#,
             params![a.id, ctx.farm_id, a.at],
         ),

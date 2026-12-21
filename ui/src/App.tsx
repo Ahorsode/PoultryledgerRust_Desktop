@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bird, CloudOff, Egg, Home, ShieldAlert, XCircle } from "lucide-react";
+import { Activity, Bird, CloudOff, Egg, Home, ShieldAlert, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggLogView } from "./bindings/EggLogView";
 import type { EggSettingsView } from "./bindings/EggSettingsView";
+import type { FeedData } from "./bindings/FeedData";
 import type { FlockView } from "./bindings/FlockView";
 import type { HouseView } from "./bindings/HouseView";
 import type { IsolationRoomView } from "./bindings/IsolationRoomView";
@@ -17,16 +18,18 @@ import { ToastProvider } from "./components/toast";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
 import EggsPage from "./pages/Eggs";
+import FeedPage from "./pages/Feed";
 import MortalityPage from "./pages/Mortality";
 import QuarantinePage from "./pages/Quarantine";
 
-type Page = "flocks" | "houses" | "eggs" | "mortality" | "quarantine";
+type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine";
 
 /** The web sidebar's Farm group, in its order (app-navigation.ts). */
 const NAV: Array<{ page: Page; label: string; Icon: typeof Bird; canView: (s: Session) => boolean }> = [
   { page: "flocks", label: "Livestock", Icon: Bird, canView: (s) => s.canViewFlocks },
   { page: "houses", label: "Houses", Icon: Home, canView: (s) => s.canViewHouses },
   { page: "eggs", label: "Eggs", Icon: Egg, canView: (s) => s.canViewEggs },
+  { page: "feed", label: "Feeding", Icon: Wheat, canView: (s) => s.canViewFeeding },
   { page: "mortality", label: "Mortality", Icon: XCircle, canView: (s) => s.canViewMortality },
   { page: "quarantine", label: "Quarantine", Icon: Activity, canView: (s) => s.canViewMortality },
 ];
@@ -43,6 +46,7 @@ type Data = {
   rooms: IsolationRoomView[];
   eggSettings: EggSettingsView;
   eggs: EggLogView[];
+  feed: FeedData;
 };
 
 /** The web's /dashboard/unauthorized screen. */
@@ -82,7 +86,7 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs] = await Promise.all([
+      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed] = await Promise.all([
         api.appInfo(),
         api.session(),
         api.syncStatus(),
@@ -94,8 +98,9 @@ export default function App() {
         api.isolationRoomsList(),
         api.eggSettings(),
         api.eggList(),
+        api.feedData(),
       ]);
-      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs });
+      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed });
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -180,6 +185,14 @@ export default function App() {
                 logs={data.eggs}
                 settings={data.eggSettings}
                 canEdit={session.canEditEggs}
+                onChanged={load}
+              />
+            ) : page === "feed" ? (
+              <FeedPage
+                data={data.feed}
+                flocks={data.flocks}
+                canEdit={session.canEditFeeding}
+                canAddStock={session.canEditInventory}
                 onChanged={load}
               />
             ) : page === "mortality" ? (

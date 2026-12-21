@@ -9,6 +9,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V2_FARM_CORE),
         M::up(V3_MORTALITY),
         M::up(V4_EGGS),
+        M::up(V5_FEED),
     ])
 }
 
@@ -276,4 +277,55 @@ CREATE TABLE egg_production (
 );
 CREATE INDEX egg_production_batch_date ON egg_production ("batchId", "logDate");
 CREATE INDEX egg_production_farm_deleted ON egg_production ("farmId", is_deleted);
+"#;
+
+/// P3: feed mixes, feeding logs and weighings (weighings feed the FCR card).
+const V5_FEED: &str = r#"
+CREATE TABLE feed_formulations (
+    id                 TEXT PRIMARY KEY,
+    "farmId"           TEXT NOT NULL REFERENCES farms (id),
+    name               TEXT NOT NULL,
+    notes              TEXT,
+    "createdAt"        TEXT NOT NULL,
+    "updatedAt"        TEXT NOT NULL,
+    "targetLivestock"  TEXT,
+    type               TEXT NOT NULL,
+    "stockLevel"       TEXT NOT NULL DEFAULT '0'
+);
+CREATE INDEX feed_formulations_farm ON feed_formulations ("farmId");
+
+CREATE TABLE feed_formulation_ingredients (
+    id               TEXT PRIMARY KEY,
+    "formulationId"  TEXT NOT NULL REFERENCES feed_formulations (id),
+    "inventoryId"    TEXT NOT NULL REFERENCES inventory (id),
+    quantity         TEXT NOT NULL,
+    unit             TEXT NOT NULL
+);
+CREATE INDEX feed_formulation_ingredients_formulation ON feed_formulation_ingredients ("formulationId");
+
+CREATE TABLE daily_feeding_logs (
+    id               TEXT PRIMARY KEY,
+    batch_id         TEXT REFERENCES batches (id),
+    feed_type_id     TEXT REFERENCES inventory (id),
+    amount_consumed  TEXT NOT NULL,
+    log_date         TEXT NOT NULL,
+    user_id          TEXT,
+    "farmId"         TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id),
+    formulation_id   TEXT REFERENCES feed_formulations (id),
+    is_deleted       INTEGER NOT NULL DEFAULT 0,
+    deleted_at       TEXT
+);
+CREATE INDEX daily_feeding_logs_farm_deleted ON daily_feeding_logs ("farmId", is_deleted, log_date);
+CREATE INDEX daily_feeding_logs_batch ON daily_feeding_logs (batch_id);
+
+CREATE TABLE weight_records (
+    id               TEXT PRIMARY KEY,
+    "batchId"        TEXT NOT NULL REFERENCES batches (id),
+    "averageWeight"  TEXT NOT NULL,
+    "logDate"        TEXT NOT NULL,
+    "userId"         TEXT NOT NULL DEFAULT 'user_placeholder',
+    "farmId"         TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id),
+    "createdAt"      TEXT NOT NULL
+);
+CREATE INDEX weight_records_batch_date ON weight_records ("batchId", "logDate");
 "#;

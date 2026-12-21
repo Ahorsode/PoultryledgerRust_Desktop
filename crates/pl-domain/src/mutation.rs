@@ -4,6 +4,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::eggs::{EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
+use crate::feed::{
+    FeedingCreateArgs, FeedingDeleteArgs, FeedingUpdateArgs, FormulationCreateArgs,
+    InventoryCreateArgs,
+};
 use crate::flock::{FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use crate::house::{HouseArgs, HouseDeleteArgs};
 use crate::mortality::{
@@ -41,6 +45,16 @@ pub enum Mutation {
     EggUpdate(EggUpdateArgs),
     #[serde(rename = "egg_production.delete")]
     EggDelete(EggDeleteArgs),
+    #[serde(rename = "inventory.create")]
+    InventoryCreate(InventoryCreateArgs),
+    #[serde(rename = "feed_formulation.create")]
+    FormulationCreate(FormulationCreateArgs),
+    #[serde(rename = "feeding.create")]
+    FeedingCreate(FeedingCreateArgs),
+    #[serde(rename = "feeding.update")]
+    FeedingUpdate(FeedingUpdateArgs),
+    #[serde(rename = "feeding.delete")]
+    FeedingDelete(FeedingDeleteArgs),
 }
 
 impl Mutation {
@@ -60,6 +74,11 @@ impl Mutation {
             Mutation::EggCreate(_) => "egg_production.create",
             Mutation::EggUpdate(_) => "egg_production.update",
             Mutation::EggDelete(_) => "egg_production.delete",
+            Mutation::InventoryCreate(_) => "inventory.create",
+            Mutation::FormulationCreate(_) => "feed_formulation.create",
+            Mutation::FeedingCreate(_) => "feeding.create",
+            Mutation::FeedingUpdate(_) => "feeding.update",
+            Mutation::FeedingDelete(_) => "feeding.delete",
         }
     }
 

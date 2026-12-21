@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 #[serde(transparent)]
 pub struct Money(#[serde(with = "rust_decimal::serde::str")] pub Decimal);
 
+/// Exact quantities (bags of feed, stock levels) are decimals too, stored the same way.
+pub type Quantity = Money;
+
 impl Money {
     pub const ZERO: Money = Money(Decimal::ZERO);
 
@@ -38,6 +41,16 @@ impl std::ops::Add for Money {
     type Output = Money;
     fn add(self, rhs: Money) -> Money {
         Money(self.0 + rhs.0)
+    }
+}
+
+impl Money {
+    pub fn max(self, other: Money) -> Money {
+        if self >= other {
+            self
+        } else {
+            other
+        }
     }
 }
 
