@@ -11,6 +11,10 @@ use pl_domain::feed::{
 use pl_domain::flock::{
     FlockCreateArgs, FlockDeleteArgs, FlockUpdateArgs, GROWTH_TARGET_OPTIONS, STATUS_OPTIONS,
 };
+use pl_domain::health::{
+    self as health, ItemRegisterArgs, ScheduleDeleteArgs, ScheduleEntry, ScheduleKind,
+    SchedulesCreateArgs, StatusArgs,
+};
 use pl_domain::house::{HouseArgs, HouseDeleteArgs};
 use pl_domain::livestock::{livestock_unit, LivestockType};
 use pl_domain::money::Quantity;
@@ -23,7 +27,8 @@ use pl_store::apply::ApplyError;
 use pl_store::outbox::OutboxCounts;
 use pl_store::views::{
     self, EggLogView, EggSettingsView, FeedEfficiencyView, FeedingLogView, FlockView,
-    FormulationView, HouseView, IsolationRoomView, MortalityLogView, StockItemView,
+    FormulationView, HealthInventoryView, HealthSchedulesView, HouseView, IsolationRoomView,
+    MortalityLogView, StockItemView,
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -136,6 +141,8 @@ pub struct Session {
     pub can_view_feeding: bool,
     pub can_edit_feeding: bool,
     pub can_edit_inventory: bool,
+    pub can_view_health: bool,
+    pub can_edit_health: bool,
 }
 
 #[tauri::command]
@@ -166,6 +173,8 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_view_feeding: ctx.can(Module::Feeding, Action::View),
             can_edit_feeding: ctx.can(Module::Feeding, Action::Edit),
             can_edit_inventory: ctx.can(Module::Inventory, Action::Edit),
+            can_view_health: ctx.can(Module::Health, Action::View),
+            can_edit_health: ctx.can(Module::Health, Action::Edit),
         })
     })
 }
@@ -846,6 +855,184 @@ pub fn feeding_delete(state: State<'_, AppState>, id: String, reason: String) ->
                 id,
                 reason,
                 delete_log_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- health schedules
+
+/// Everything the health screen shows.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HealthData {
+    pub schedules: HealthSchedulesView,
+    pub inventory: HealthInventoryView,
+}
+
+#[tauri::command]
+pub fn health_data(state: State<'_, AppState>) -> Res<HealthData> {
+    with_store(&state, |store, ctx| {
+        Ok(HealthData {
+            schedules: views::health_schedules(store.conn(), &ctx.farm_id)?,
+            inventory: views::health_inventory(store.conn(), &ctx.farm_id)?,
+        })
+    })
+}
+
+fn optional_quantity(text: &Option<String>) -> Option<Quantity> {
+    text.as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .and_then(|t| Quantity::from_db_text(t).ok())
+}
+
+/// One staged row of `HealthScheduleManager` (`HealthScheduleInput`).
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HealthScheduleInput {
+    #[serde(rename = "type")]
+    #[ts(type = "\"VACCINATION\" | \"MEDICATION\"")]
+    pub kind: ScheduleKind,
+    pub batch_id: String,
+    pub name: String,
+    pub is_new_item: bool,
+    /// `YYYY-MM-DD`.
+    pub scheduled_date: String,
+    pub status: String,
+    pub usage_type: String,
+    pub quantity: Option<String>,
+    pub unit: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[tauri::command]
+pub fn health_schedules_create(
+    state: State<'_, AppState>,
+    entries: Vec<HealthScheduleInput>,
+) -> Res<()> {
+    let entries = entries
+        .into_iter()
+        .map(|e| ScheduleEntry {
+            id: new_id(),
+            kind: e.kind,
+            batch_id: e.batch_id,
+            name: e.name,
+            is_new_item: e.is_new_item,
+            new_inventory_id: new_id(),
+            scheduled_date: e.scheduled_date,
+            status: e.status,
+            usage_type: e.usage_type,
+            quantity: optional_quantity(&e.quantity),
+            unit: e.unit,
+            notes: e.notes,
+        })
+        .collect();
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::HealthSchedulesCreate(SchedulesCreateArgs {
+                entries,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+/// "Save to stock" on the health form.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HealthItemInput {
+    #[serde(rename = "type")]
+    #[ts(type = "\"VACCINATION\" | \"MEDICATION\"")]
+    pub kind: ScheduleKind,
+    pub name: String,
+    pub usage_type: String,
+    pub quantity: Option<String>,
+    pub unit: Option<String>,
+}
+
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HealthItemSaved {
+    /// The name as it is in stock, to select in the list.
+    pub item_name: String,
+    pub message: String,
+}
+
+#[tauri::command]
+pub fn health_item_register(
+    state: State<'_, AppState>,
+    input: HealthItemInput,
+) -> Res<HealthItemSaved> {
+    let args = ItemRegisterArgs {
+        id: new_id(),
+        kind: input.kind,
+        name: input.name,
+        usage_type: input.usage_type,
+        quantity: optional_quantity(&input.quantity),
+        unit: input.unit,
+        at: time::now(),
+    };
+    with_store(&state, |store, ctx| {
+        // The same checks, in the same order, as the action before it looks for the name.
+        health::authorize(ctx).map_err(ApplyError::from)?;
+        let args = args.validate().map_err(ApplyError::from)?;
+        if let Some(existing) = views::health_item_name(store.conn(), &ctx.farm_id, &args.name)? {
+            return Ok(HealthItemSaved {
+                message: health::item_exists(&existing),
+                item_name: existing,
+            });
+        }
+        let name = args.name.clone();
+        store.run_mutation(ctx, Mutation::HealthItemRegister(args))?;
+        Ok(HealthItemSaved {
+            message: health::item_added(&name),
+            item_name: name,
+        })
+    })
+}
+
+#[tauri::command]
+pub fn health_schedule_status(
+    state: State<'_, AppState>,
+    kind: ScheduleKind,
+    id: String,
+    status: String,
+) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::HealthScheduleStatus(StatusArgs {
+                kind,
+                id,
+                status,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn health_schedule_delete(
+    state: State<'_, AppState>,
+    kind: ScheduleKind,
+    id: String,
+) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::HealthScheduleDelete(ScheduleDeleteArgs {
+                kind,
+                id,
                 at: time::now(),
             }),
         )?;

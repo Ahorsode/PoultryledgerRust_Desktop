@@ -2,6 +2,7 @@
 //! come from the args, so replaying a pending mutation after a pull gives the
 //! same rows. Rules and messages follow the web server actions.
 
+use crate::health;
 use pl_domain::access::AuthContext;
 use pl_domain::eggs::{self, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
 use pl_domain::feed::{
@@ -9,6 +10,9 @@ use pl_domain::feed::{
     InventoryCreateArgs,
 };
 use pl_domain::flock::{self, FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
+use pl_domain::health::{
+    self as health_rules, ItemRegisterArgs, ScheduleDeleteArgs, SchedulesCreateArgs, StatusArgs,
+};
 use pl_domain::house::{self, HouseArgs, HouseDeleteArgs};
 use pl_domain::mortality::{
     self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
@@ -27,7 +31,7 @@ pub enum ApplyError {
     Sqlite(#[from] rusqlite::Error),
 }
 
-type Result<T> = std::result::Result<T, ApplyError>;
+pub(crate) type Result<T> = std::result::Result<T, ApplyError>;
 
 /// Runs SQL; any database error becomes the web's generic message for that action.
 fn or_fail<T>(r: rusqlite::Result<T>, message: &str) -> Result<T> {
@@ -64,6 +68,18 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::FeedingCreate(a) => Mutation::FeedingCreate(feeding_create(tx, ctx, a)?),
         Mutation::FeedingUpdate(a) => Mutation::FeedingUpdate(feeding_update(tx, ctx, a)?),
         Mutation::FeedingDelete(a) => Mutation::FeedingDelete(feeding_delete(tx, ctx, a)?),
+        Mutation::HealthSchedulesCreate(a) => {
+            Mutation::HealthSchedulesCreate(schedules_create(tx, ctx, a)?)
+        }
+        Mutation::HealthItemRegister(a) => {
+            Mutation::HealthItemRegister(health_item_register(tx, ctx, a)?)
+        }
+        Mutation::HealthScheduleStatus(a) => {
+            Mutation::HealthScheduleStatus(schedule_status(tx, ctx, a)?)
+        }
+        Mutation::HealthScheduleDelete(a) => {
+            Mutation::HealthScheduleDelete(schedule_delete(tx, ctx, a)?)
+        }
     })
 }
 
@@ -917,6 +933,238 @@ fn feeding_delete(
     )?;
     if n == 0 {
         return Err(DomainError::failed(fail).into());
+    }
+    Ok(a)
+}
+
+// ---------------------------------------------------------------- health schedules
+
+fn insert_health_item(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    row: (&str, &str, Money, &str, &str, &str),
+    at: &str,
+    fail: &str,
+) -> Result<()> {
+    let (id, name, stock, unit, category, usage) = row;
+    or_fail(
+        tx.execute(
+            r#"INSERT INTO inventory (id, "itemName", "stockLevel", unit, category, "usageType",
+                   "costPerUnit", "userId", "createdAt", "updatedAt", "farmId")
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?8, ?9)"#,
+            params![
+                id,
+                name,
+                stock.to_db_text(),
+                unit,
+                category,
+                usage,
+                ctx.user_id,
+                at,
+                ctx.farm_id
+            ],
+        ),
+        fail,
+    )?;
+    Ok(())
+}
+
+/// `createHealthSchedulesBulk`.
+fn schedules_create(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: SchedulesCreateArgs,
+) -> Result<SchedulesCreateArgs> {
+    health_rules::authorize(ctx)?;
+    let a = a.validate()?;
+    let fail = health_rules::SAVE_FAILED;
+    let mut batches: Vec<&str> = Vec::new();
+    for e in &a.entries {
+        if !batches.contains(&e.batch_id.as_str()) {
+            batches.push(&e.batch_id);
+        }
+    }
+    for id in batches {
+        let found: Option<i64> = or_fail(
+            tx.query_row(
+                r#"SELECT 1 FROM batches WHERE id = ?1 AND "farmId" = ?2"#,
+                params![id, ctx.farm_id],
+                |r| r.get(0),
+            )
+            .optional(),
+            fail,
+        )?;
+        if found.is_none() {
+            return Err(DomainError::failed(health_rules::BATCH_NOT_FOUND).into());
+        }
+    }
+    for e in &a.entries {
+        if e.is_new_item {
+            let existing = or_fail(health::find_item(tx, &ctx.farm_id, &e.name), fail)?;
+            if existing.is_none() {
+                let stock = if e.usage_type == health_rules::ONE_TIME {
+                    Money::from_db_text("1").expect("one")
+                } else {
+                    e.quantity.unwrap_or(Money::ZERO)
+                };
+                insert_health_item(
+                    tx,
+                    ctx,
+                    (
+                        &e.new_inventory_id,
+                        &e.name,
+                        stock,
+                        e.unit.as_deref().unwrap_or("dose"),
+                        e.kind.new_item_category(),
+                        &e.usage_type,
+                    ),
+                    &a.at,
+                    fail,
+                )?;
+            }
+        } else if e.usage_type == health_rules::ONE_TIME {
+            health::assert_one_time_available(tx, &ctx.farm_id, &e.name, fail)?;
+        }
+        let sql = format!(
+            r#"INSERT INTO {} (id, "batchId", {}, "scheduledDate", status, notes, quantity, "usageType", unit, "farmId")
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"#,
+            e.kind.table(),
+            e.kind.name_column()
+        );
+        or_fail(
+            tx.execute(
+                &sql,
+                params![
+                    e.id,
+                    e.batch_id,
+                    e.name,
+                    e.scheduled_date,
+                    e.status,
+                    e.notes,
+                    e.quantity.map(|q| q.to_db_text()),
+                    e.usage_type,
+                    e.unit,
+                    ctx.farm_id
+                ],
+            ),
+            fail,
+        )?;
+        if health::is_completed(&e.status) {
+            health::consume(
+                tx,
+                &ctx.farm_id,
+                &e.name,
+                Some(&e.usage_type),
+                e.quantity,
+                &a.at,
+                fail,
+            )?;
+        }
+    }
+    Ok(a)
+}
+
+/// `registerHealthInventoryItem`. An item of that name already in stock is left as it is.
+fn health_item_register(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: ItemRegisterArgs,
+) -> Result<ItemRegisterArgs> {
+    health_rules::authorize(ctx)?;
+    let a = a.validate()?;
+    let fail = health_rules::ITEM_ADD_FAILED;
+    if or_fail(health::find_item(tx, &ctx.farm_id, &a.name), fail)?.is_some() {
+        return Ok(a);
+    }
+    insert_health_item(
+        tx,
+        ctx,
+        (
+            &a.id,
+            &a.name,
+            a.stock_level(),
+            a.unit.as_deref().unwrap_or("dose"),
+            a.kind.new_item_category(),
+            &a.usage_type,
+        ),
+        &a.at,
+        fail,
+    )?;
+    Ok(a)
+}
+
+/// `updateHealthScheduleStatus`. Like the web, it has no permission check.
+fn schedule_status(tx: &Transaction<'_>, ctx: &AuthContext, a: StatusArgs) -> Result<StatusArgs> {
+    let fail = health_rules::STATUS_FAILED;
+    let status = health_rules::normalize_status(&a.status);
+    let sql = format!(
+        r#"SELECT {}, status, "usageType", quantity FROM {} WHERE id = ?1 AND "farmId" = ?2"#,
+        a.kind.name_column(),
+        a.kind.table()
+    );
+    type Row = (String, String, Option<String>, Option<String>);
+    let row: Option<Row> = or_fail(
+        tx.query_row(&sql, params![a.id, ctx.farm_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional(),
+        fail,
+    )?;
+    let (name, old, usage, amount) =
+        row.ok_or_else(|| DomainError::failed(health_rules::SCHEDULE_NOT_FOUND))?;
+    let amount = amount.and_then(|t| Money::from_db_text(&t).ok());
+    let was_done = health::is_completed(&old);
+    if health::is_completed(status) && !was_done {
+        if health_rules::normalize_usage(usage.as_deref()) == health_rules::ONE_TIME {
+            health::assert_one_time_available(tx, &ctx.farm_id, &name, fail)?;
+        }
+        health::consume(
+            tx,
+            &ctx.farm_id,
+            &name,
+            usage.as_deref(),
+            amount,
+            &a.at,
+            fail,
+        )?;
+    } else if was_done && !health::is_completed(status) {
+        health::restore(
+            tx,
+            &ctx.farm_id,
+            &name,
+            usage.as_deref(),
+            amount,
+            &a.at,
+            fail,
+        )?;
+    }
+    let sql = format!(
+        r#"UPDATE {} SET status = ?3 WHERE id = ?1 AND "farmId" = ?2"#,
+        a.kind.table()
+    );
+    or_fail(tx.execute(&sql, params![a.id, ctx.farm_id, status]), fail)?;
+    Ok(StatusArgs {
+        status: status.into(),
+        ..a
+    })
+}
+
+/// `deleteHealthSchedule`: removes the row. No permission check on the web either.
+fn schedule_delete(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: ScheduleDeleteArgs,
+) -> Result<ScheduleDeleteArgs> {
+    let sql = format!(
+        r#"DELETE FROM {} WHERE id = ?1 AND "farmId" = ?2"#,
+        a.kind.table()
+    );
+    let n = or_fail(
+        tx.execute(&sql, params![a.id, ctx.farm_id]),
+        health_rules::DELETE_FAILED,
+    )?;
+    if n == 0 {
+        return Err(DomainError::failed(health_rules::SCHEDULE_NOT_FOUND).into());
     }
     Ok(a)
 }

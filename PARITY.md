@@ -20,7 +20,7 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/eggs/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/mortality` | P3 | f120852 | done | totals, quick logger, history (50 newest, like the web); "Explore" link waits for the flock detail page |
 | `/dashboard/quarantine` | P3 | f120852 | done | rooms, isolate (with new-room path), recover / died; no plan-feature lock in local mode |
-| `/dashboard/health` | P3 | 4ef981a | todo | health records, vaccination & medication schedules |
+| `/dashboard/health` | P3 | f120852 | done | vaccination & medication schedules: several at once, new items to stock, status (with ONE_TIME / measured stock use and restore), delete, overdue; no plan gate offline |
 | `/dashboard/climate` | P3 | 4ef981a | todo | |
 | `/dashboard/inventory` | P4 | 4ef981a | todo | active / used-up |
 | `/dashboard/inventory/[id]` | P4 | 4ef981a | todo | usage history |

@@ -10,6 +10,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V3_MORTALITY),
         M::up(V4_EGGS),
         M::up(V5_FEED),
+        M::up(V6_HEALTH),
     ])
 }
 
@@ -328,4 +329,37 @@ CREATE TABLE weight_records (
     "createdAt"      TEXT NOT NULL
 );
 CREATE INDEX weight_records_batch_date ON weight_records ("batchId", "logDate");
+"#;
+
+/// P3: vaccination and medication schedules.
+const V6_HEALTH: &str = r#"
+CREATE TABLE vaccination_schedules (
+    id               TEXT PRIMARY KEY,
+    "batchId"        TEXT NOT NULL REFERENCES batches (id),
+    "vaccineName"    TEXT NOT NULL,
+    "scheduledDate"  TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'PENDING',
+    notes            TEXT,
+    quantity         TEXT,
+    "usageType"      TEXT,
+    unit             TEXT,
+    "farmId"         TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id)
+);
+CREATE INDEX vaccination_schedules_batch ON vaccination_schedules ("batchId");
+CREATE INDEX vaccination_schedules_farm ON vaccination_schedules ("farmId", "scheduledDate");
+
+CREATE TABLE medication_schedules (
+    id               TEXT PRIMARY KEY,
+    "batchId"        TEXT NOT NULL REFERENCES batches (id),
+    "medicationName" TEXT NOT NULL,
+    "scheduledDate"  TEXT NOT NULL,
+    status           TEXT NOT NULL DEFAULT 'PENDING',
+    notes            TEXT,
+    quantity         TEXT,
+    "usageType"      TEXT,
+    unit             TEXT,
+    "farmId"         TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id)
+);
+CREATE INDEX medication_schedules_batch ON medication_schedules ("batchId");
+CREATE INDEX medication_schedules_farm ON medication_schedules ("farmId", "scheduledDate");
 "#;

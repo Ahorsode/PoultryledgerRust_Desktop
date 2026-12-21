@@ -8,6 +8,7 @@ pub mod eggs;
 pub mod error;
 pub mod feed;
 pub mod flock;
+pub mod health;
 pub mod house;
 pub mod ids;
 pub mod livestock;

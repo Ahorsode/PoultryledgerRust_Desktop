@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bird, CloudOff, Egg, Home, ShieldAlert, Wheat, XCircle } from "lucide-react";
+import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, ShieldAlert, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggLogView } from "./bindings/EggLogView";
 import type { EggSettingsView } from "./bindings/EggSettingsView";
 import type { FeedData } from "./bindings/FeedData";
+import type { HealthData } from "./bindings/HealthData";
 import type { FlockView } from "./bindings/FlockView";
 import type { HouseView } from "./bindings/HouseView";
 import type { IsolationRoomView } from "./bindings/IsolationRoomView";
@@ -19,10 +20,11 @@ import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
 import EggsPage from "./pages/Eggs";
 import FeedPage from "./pages/Feed";
+import HealthPage from "./pages/Health";
 import MortalityPage from "./pages/Mortality";
 import QuarantinePage from "./pages/Quarantine";
 
-type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine";
+type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health";
 
 /** The web sidebar's Farm group, in its order (app-navigation.ts). */
 const NAV: Array<{ page: Page; label: string; Icon: typeof Bird; canView: (s: Session) => boolean }> = [
@@ -32,6 +34,7 @@ const NAV: Array<{ page: Page; label: string; Icon: typeof Bird; canView: (s: Se
   { page: "feed", label: "Feeding", Icon: Wheat, canView: (s) => s.canViewFeeding },
   { page: "mortality", label: "Mortality", Icon: XCircle, canView: (s) => s.canViewMortality },
   { page: "quarantine", label: "Quarantine", Icon: Activity, canView: (s) => s.canViewMortality },
+  { page: "health", label: "Health", Icon: HeartPulse, canView: (s) => s.canViewHealth },
 ];
 
 type Data = {
@@ -47,6 +50,7 @@ type Data = {
   eggSettings: EggSettingsView;
   eggs: EggLogView[];
   feed: FeedData;
+  health: HealthData;
 };
 
 /** The web's /dashboard/unauthorized screen. */
@@ -86,7 +90,7 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed] = await Promise.all([
+      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health] = await Promise.all([
         api.appInfo(),
         api.session(),
         api.syncStatus(),
@@ -99,8 +103,9 @@ export default function App() {
         api.eggSettings(),
         api.eggList(),
         api.feedData(),
+        api.healthData(),
       ]);
-      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed });
+      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health });
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -195,6 +200,8 @@ export default function App() {
                 canAddStock={session.canEditInventory}
                 onChanged={load}
               />
+            ) : page === "health" ? (
+              <HealthPage data={data.health} flocks={data.flocks} canEdit={session.canEditHealth} onChanged={load} />
             ) : page === "mortality" ? (
               <MortalityPage
                 flocks={data.flocks}

@@ -6,6 +6,7 @@
 //! - money is TEXT holding a `rust_decimal` value;
 //! - timestamps are UTC RFC 3339 TEXT with milliseconds, e.g. `2026-12-14T09:30:00.000Z`.
 
+mod health;
 mod migrations;
 
 pub mod apply;
@@ -98,7 +99,7 @@ mod tests {
     #[test]
     fn opens_in_memory_with_foreign_keys() {
         let store = Store::open_in_memory().unwrap();
-        assert_eq!(store.schema_version().unwrap(), 5);
+        assert_eq!(store.schema_version().unwrap(), 6);
         let fk: i64 = store
             .conn()
             .pragma_query_value(None, "foreign_keys", |r| r.get(0))

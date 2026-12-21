@@ -9,6 +9,7 @@ use crate::feed::{
     InventoryCreateArgs,
 };
 use crate::flock::{FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
+use crate::health::{ItemRegisterArgs, ScheduleDeleteArgs, SchedulesCreateArgs, StatusArgs};
 use crate::house::{HouseArgs, HouseDeleteArgs};
 use crate::mortality::{
     HealthEventArgs, IsolationDeathArgs, IsolationReturnArgs, IsolationRoomArgs,
@@ -55,6 +56,14 @@ pub enum Mutation {
     FeedingUpdate(FeedingUpdateArgs),
     #[serde(rename = "feeding.delete")]
     FeedingDelete(FeedingDeleteArgs),
+    #[serde(rename = "health_schedule.create")]
+    HealthSchedulesCreate(SchedulesCreateArgs),
+    #[serde(rename = "health_item.register")]
+    HealthItemRegister(ItemRegisterArgs),
+    #[serde(rename = "health_schedule.status")]
+    HealthScheduleStatus(StatusArgs),
+    #[serde(rename = "health_schedule.delete")]
+    HealthScheduleDelete(ScheduleDeleteArgs),
 }
 
 impl Mutation {
@@ -79,6 +88,10 @@ impl Mutation {
             Mutation::FeedingCreate(_) => "feeding.create",
             Mutation::FeedingUpdate(_) => "feeding.update",
             Mutation::FeedingDelete(_) => "feeding.delete",
+            Mutation::HealthSchedulesCreate(_) => "health_schedule.create",
+            Mutation::HealthItemRegister(_) => "health_item.register",
+            Mutation::HealthScheduleStatus(_) => "health_schedule.status",
+            Mutation::HealthScheduleDelete(_) => "health_schedule.delete",
         }
     }
 

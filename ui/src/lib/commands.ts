@@ -8,6 +8,10 @@ import type { FeedData } from "../bindings/FeedData";
 import type { FeedingInput } from "../bindings/FeedingInput";
 import type { FormulationInput } from "../bindings/FormulationInput";
 import type { StockItemInput } from "../bindings/StockItemInput";
+import type { HealthData } from "../bindings/HealthData";
+import type { HealthItemInput } from "../bindings/HealthItemInput";
+import type { HealthItemSaved } from "../bindings/HealthItemSaved";
+import type { HealthScheduleInput } from "../bindings/HealthScheduleInput";
 import type { FlockCreateInput } from "../bindings/FlockCreateInput";
 import type { FlockUpdateInput } from "../bindings/FlockUpdateInput";
 import type { FlockView } from "../bindings/FlockView";
@@ -73,4 +77,11 @@ export const api = {
   feedingCreate: (input: FeedingInput) => invoke<Saved>("feeding_create", { input }),
   feedingUpdate: (id: string, input: FeedingInput) => invoke<null>("feeding_update", { id, input }),
   feedingDelete: (id: string, reason: string) => invoke<null>("feeding_delete", { id, reason }),
+
+  healthData: () => invoke<HealthData>("health_data"),
+  healthSchedulesCreate: (entries: HealthScheduleInput[]) => invoke<null>("health_schedules_create", { entries }),
+  healthItemRegister: (input: HealthItemInput) => invoke<HealthItemSaved>("health_item_register", { input }),
+  healthScheduleStatus: (kind: "VACCINATION" | "MEDICATION", id: string, status: string) =>
+    invoke<null>("health_schedule_status", { kind, id, status }),
+  healthScheduleDelete: (kind: "VACCINATION" | "MEDICATION", id: string) => invoke<null>("health_schedule_delete", { kind, id }),
 };

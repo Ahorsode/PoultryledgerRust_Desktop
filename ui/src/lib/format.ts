@@ -19,3 +19,8 @@ export function dateInputValue(value: string | null | undefined): string {
 export function cn(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
 }
+
+/** The web's `formatDate`: "Dec 21, 2026". */
+export function formatDate(value: string | Date): string {
+  return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}

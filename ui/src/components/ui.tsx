@@ -92,6 +92,7 @@ function FieldShell({
   hint,
   error,
   required,
+  optional,
   children,
 }: {
   id: string;
@@ -99,6 +100,8 @@ function FieldShell({
   hint?: string;
   error?: string | null;
   required?: boolean;
+  /** Marks the label "(optional)", as the web's form kit does. */
+  optional?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -106,6 +109,7 @@ function FieldShell({
       <label htmlFor={id} className={fieldStyles.label}>
         {label}
         {required ? <span className="text-fg-3"> *</span> : null}
+        {optional ? <span className="ml-1.5 font-normal text-fg-3">(optional)</span> : null}
       </label>
       {children}
       {error ? (
@@ -124,6 +128,7 @@ export function Input({
   hint,
   error,
   unit,
+  optional,
   className,
   ...props
 }: React.InputHTMLAttributes<HTMLInputElement> & {
@@ -131,10 +136,11 @@ export function Input({
   hint?: string;
   error?: string | null;
   unit?: string;
+  optional?: boolean;
 }) {
   const id = useId();
   return (
-    <FieldShell id={id} label={label} hint={hint} error={error} required={props.required}>
+    <FieldShell id={id} label={label} hint={hint} error={error} required={props.required} optional={optional}>
       <div className="relative">
         <input
           id={id}
@@ -184,17 +190,19 @@ export function Select({
   );
 }
 
-/** Two-option segmented control (the web's `Segmented`). */
-export function Segmented({
+/** Segmented control (the web's `Segmented`). */
+export function Segmented<T extends string>({
   label,
+  hint,
   value,
   onChange,
   options,
 }: {
   label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<{ label: string; value: string }>;
+  hint?: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: Array<{ label: string; value: T; icon?: ReactNode }>;
 }) {
   return (
     <div className="space-y-1.5">
@@ -212,12 +220,25 @@ export function Segmented({
               value === o.value ? "bg-accent font-semibold text-accent-fg shadow-sm" : "text-fg-2 hover:bg-fg/[0.04] hover:text-fg",
             )}
           >
+            {o.icon ? <span className="mr-1.5 inline-flex">{o.icon}</span> : null}
             {o.label}
           </button>
         ))}
       </div>
+      {hint ? <p className={fieldStyles.hint}>{hint}</p> : null}
     </div>
   );
+}
+
+const NOTE_TONES = {
+  info: "border-fg/[0.08] bg-tile text-fg-2",
+  success: "border-accent/30 bg-accent/10 text-fg",
+  warning: "border-yolk/40 bg-yolk/10 text-fg",
+} as const;
+
+/** The web's FormNote: a short, calm note inside a form. Not for errors. */
+export function FormNote({ tone = "info", children }: { tone?: keyof typeof NOTE_TONES; children: ReactNode }) {
+  return <div className={cn("rounded-lg border px-3.5 py-3 text-sm leading-5", NOTE_TONES[tone])}>{children}</div>;
 }
 
 export function FormSection({

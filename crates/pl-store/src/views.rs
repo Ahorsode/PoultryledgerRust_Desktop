@@ -606,6 +606,125 @@ pub fn feed_efficiency(conn: &Connection, farm_id: &str) -> Result<Vec<FeedEffic
     Ok(out)
 }
 
+/// A vaccine or medicine that can be scheduled (`HealthInventoryOption`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct HealthItemView {
+    pub id: String,
+    pub item_name: String,
+    pub stock_level: String,
+    pub unit: String,
+    pub usage_type: Option<String>,
+}
+
+/// `getHealthInventory`: health stock with stock left, minus used one-time items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct HealthInventoryView {
+    pub vaccine: Vec<HealthItemView>,
+    pub medicine: Vec<HealthItemView>,
+}
+
+pub fn health_inventory(conn: &Connection, farm_id: &str) -> Result<HealthInventoryView> {
+    use pl_domain::health::is_vaccine_category;
+    use pl_domain::money::Quantity;
+    let mut out = HealthInventoryView {
+        vaccine: Vec::new(),
+        medicine: Vec::new(),
+    };
+    for item in crate::health::health_items(conn, farm_id)? {
+        if item.stock <= Quantity::ZERO || crate::health::is_used_up(conn, farm_id, &item)? {
+            continue;
+        }
+        let shelf = if is_vaccine_category(item.category.as_deref()) {
+            &mut out.vaccine
+        } else {
+            &mut out.medicine
+        };
+        shelf.push(HealthItemView {
+            id: item.id,
+            item_name: item.item_name,
+            stock_level: item.stock.to_db_text(),
+            unit: item.unit,
+            usage_type: item.usage_type,
+        });
+    }
+    Ok(out)
+}
+
+/// The name of a health item already in stock under this name, case ignored.
+pub fn health_item_name(conn: &Connection, farm_id: &str, name: &str) -> Result<Option<String>> {
+    Ok(crate::health::find_item(conn, farm_id, name.trim())?.map(|i| i.item_name))
+}
+
+/// One vaccination or medication schedule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleView {
+    pub id: String,
+    pub name: String,
+    pub scheduled_date: String,
+    pub status: String,
+    pub notes: Option<String>,
+    pub quantity: Option<String>,
+    pub usage_type: Option<String>,
+    pub unit: Option<String>,
+    pub batch_id: String,
+    pub batch_name: Option<String>,
+}
+
+/// `getHealthSchedules`: every schedule, earliest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct HealthSchedulesView {
+    pub vaccinations: Vec<ScheduleView>,
+    pub medications: Vec<ScheduleView>,
+}
+
+pub fn health_schedules(conn: &Connection, farm_id: &str) -> Result<HealthSchedulesView> {
+    use pl_domain::health::ScheduleKind;
+    use pl_domain::money::Quantity;
+    let read = |kind: ScheduleKind| -> Result<Vec<ScheduleView>> {
+        let sql = format!(
+            r#"SELECT s.id, s.{}, s."scheduledDate", s.status, s.notes, s.quantity, s."usageType",
+                      s.unit, s."batchId", b."batchName"
+               FROM {} s LEFT JOIN batches b ON b.id = s."batchId"
+               WHERE s."farmId" = ?1 ORDER BY s."scheduledDate" ASC, s.rowid ASC"#,
+            kind.name_column(),
+            kind.table()
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([farm_id], |r| {
+            let quantity: Option<String> = r.get(5)?;
+            Ok(ScheduleView {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                scheduled_date: r.get(2)?,
+                status: r.get(3)?,
+                notes: r.get(4)?,
+                quantity: quantity.map(|t| {
+                    Quantity::from_db_text(&t)
+                        .map(|q| q.to_db_text())
+                        .unwrap_or(t)
+                }),
+                usage_type: r.get(6)?,
+                unit: r.get(7)?,
+                batch_id: r.get(8)?,
+                batch_name: r.get(9)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    };
+    Ok(HealthSchedulesView {
+        vaccinations: read(ScheduleKind::Vaccination)?,
+        medications: read(ScheduleKind::Medication)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

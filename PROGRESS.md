@@ -9,13 +9,19 @@
 - Eggs: `egg_production.create` / `.update` / `.delete`; schema v4 (`farm_settings`, `egg_categories`,
   `inventory`, `egg_production`). Good eggs go into the "Eggs (Unsorted)" stock item as on the web. Farm
   settings fall back to the web defaults (30 per crate, crates, unsorted) until a Settings screen exists.
-  Clicked through in a debug build: not yet (the screen was in use); covered by Rust and UI tests.
 - Feed: `inventory.create`, `feed_formulation.create`, `feeding.create` / `.update` / `.delete`; schema v5
   (`feed_formulations`, `feed_formulation_ingredients`, `daily_feeding_logs`, `weight_records`). Stock and
   mix levels move exactly as the web's decrements; stock checks run when the change is applied, as on the
   server. FCR reads `weight_records`, which get a screen with the weights work.
-- Order for the rest of P3: then a feed-only slice of Inventory (the feed and health forms take their
-  items from stock), then feed, then health schedules, weights, climate and the flock detail page.
+- Health schedules: `health_schedule.create` (several at once), `health_item.register`,
+  `health_schedule.status`, `health_schedule.delete`; schema v6 (`vaccination_schedules`,
+  `medication_schedules`). Completing a schedule takes it from the health stock item of the same name
+  (one-time items go to zero and cannot be completed twice; measured items lose the amount); moving it
+  out of "completed" puts it back. The plan check (`checkFeature(HEALTH)`) is skipped: a local profile has
+  no plan.
+- Eggs, feed and health have not been clicked through in a debug build yet (the screen was in use, then
+  locked); the debug build succeeds and Rust and UI tests cover them.
+- Left in P3: weights, climate and the flock detail page.
 
 ## P2 (offline part) – Houses and Flocks (done)
 
@@ -74,6 +80,13 @@ option that changes neither the web app nor the live database: the offline core.
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **Health schedule status changes and deletes have no permission check** on the web
+  (`updateHealthScheduleStatus`, `deleteHealthSchedule`); a worker with view-only health access who calls
+  them directly can complete or delete schedules. The desktop copies this; creating schedules and adding
+  stock do check `health.edit`.
+- **Health stock is matched on exact upper-case categories.** An item added from the feed screen's form
+  as "medicine" (lower case, as that form saves it) never shows on the health screen and is not taken
+  from stock when a schedule for it is completed. The desktop copies this.
 - **Feeding logs have no permission check** in `createFeedingLog` / `updateFeedingLog` / `deleteFeedingLog`
   (only the page hides the buttons), and `updateFeedingLog` matches on `id` without the farm. The desktop
   keeps the missing permission check but scopes edits to the farm.
