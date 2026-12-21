@@ -1,17 +1,20 @@
 // Port of poultry-pms src/app/dashboard/flocks (page, LivestockTable,
-// FlockActions, flock-ui). Mortality, quick sell and the Manage page come in
-// later phases, so those row buttons are not shown yet.
+// FlockActions, flock-ui). Quick sell and the Manage page come in later
+// phases, so those row buttons are not shown yet.
 
 import { useMemo, useState } from "react";
-import { Bird, Pencil, Plus, Trash2 } from "lucide-react";
+import { Bird, Pencil, Plus, Skull, Trash2 } from "lucide-react";
 import type { FlockView } from "../bindings/FlockView";
 import type { HouseView } from "../bindings/HouseView";
+import type { IsolationRoomView } from "../bindings/IsolationRoomView";
 import type { LivestockCatalog } from "../bindings/LivestockCatalog";
+import type { MortalityReason } from "../bindings/MortalityReason";
 import { api, asCommandError } from "../lib/commands";
 import { cn, formatCount, formatShortDate } from "../lib/format";
 import { Button, DeleteConfirmationDialog, Dialog, FormActions, FormSection, Input, QUICK_ICON, quickButtonClass } from "../components/ui";
 import { useToast } from "../components/toast";
 import { FlockForm } from "./FlockForm";
+import { HealthEventForm } from "./HealthEventForm";
 
 type SpeciesFilter = "ALL" | "POULTRY" | "CATTLE" | "PIG" | "SHEEP" | "OTHER";
 type LifecycleFilter = "ACTIVE" | "INACTIVE" | "ALL";
@@ -190,6 +193,8 @@ export default function FlocksPage({
   flocks,
   houses,
   catalog,
+  reasons,
+  rooms,
   canEdit,
   canManageHouses,
   onChanged,
@@ -197,6 +202,8 @@ export default function FlocksPage({
   flocks: FlockView[];
   houses: HouseView[];
   catalog: LivestockCatalog;
+  reasons: MortalityReason[];
+  rooms: IsolationRoomView[];
   canEdit: boolean;
   canManageHouses: boolean;
   onChanged: () => void;
@@ -207,6 +214,7 @@ export default function FlocksPage({
   const [addingHouse, setAddingHouse] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [editing, setEditing] = useState<FlockView | null>(null);
+  const [losing, setLosing] = useState<FlockView | null>(null);
   const [deleting, setDeleting] = useState<FlockView | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -241,6 +249,15 @@ export default function FlocksPage({
   const rowActions = (f: FlockView) =>
     canEdit ? (
       <>
+        <button
+          type="button"
+          aria-label="Log mortality"
+          title="Log mortality"
+          onClick={() => setLosing(f)}
+          className={quickButtonClass("mortality")}
+        >
+          <Skull {...QUICK_ICON} />
+        </button>
         <button type="button" aria-label="Edit unit" title="Edit unit" onClick={() => setEditing(f)} className={quickButtonClass("edit")}>
           <Pencil {...QUICK_ICON} />
         </button>
@@ -387,6 +404,19 @@ export default function FlocksPage({
             houses={houses}
             catalog={catalog}
             onDone={() => { setEditing(null); onChanged(); }}
+          />
+        ) : null}
+      </Dialog>
+
+      <Dialog isOpen={Boolean(losing)} onOpenChange={(open) => !open && setLosing(null)} title="Log mortality" description={losing?.batchName}>
+        {losing ? (
+          <HealthEventForm
+            batch={losing}
+            catalog={catalog}
+            reasons={reasons}
+            rooms={rooms}
+            onRoomAdded={onChanged}
+            onDone={() => { setLosing(null); onChanged(); }}
           />
         ) : null}
       </Dialog>

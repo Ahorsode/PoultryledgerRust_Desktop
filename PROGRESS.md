@@ -1,6 +1,15 @@
 # Progress
 
-## Current phase: P2 (offline part) – Houses and Flocks
+## Current phase: P3 – Daily operations (offline)
+
+### Done in P3 so far
+- Mortality and quarantine: `health_event.log`, `isolation.return`, `isolation.death`, `isolation_room.create`;
+  schema v3 (`mortality`, `isolation_rooms`). Form checks (head count, cause) run before the change is queued;
+  replay runs only the server rules, so a queued change never fails on a stale form check.
+- Order for the rest of P3: eggs, then a feed-only slice of Inventory (the feed and health forms take their
+  items from stock), then feed, then health schedules, weights, climate and the flock detail page.
+
+## P2 (offline part) – Houses and Flocks (done)
 
 The owner said "continue" without choosing how sync reaches the server, so the work went on with the
 option that changes neither the web app nor the live database: the offline core.
@@ -57,6 +66,13 @@ option that changes neither the web app nor the live database: the offline core.
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **Isolating sick birds with "No room"** sends `isolationRoomId: ''` to `logHealthEvent`, which the
+  `mortality.isolation_room_id` foreign key refuses, so on the web that choice always fails (as does
+  isolating when the farm has no rooms). The desktop stores no room, as the label promises.
+- **Mortality total** on `/dashboard/mortality` adds up only the 50 newest deaths although it says
+  "Total deaths (history)". The desktop shows the same number for now.
+- **`transferToIsolation`** adds to `isolationCount` without taking from `currentCount` (the other isolation
+  paths do both). No screen calls it, so the desktop leaves it out.
 - **Houses: edit buttons vs. permission.** On the web a WORKER with "edit houses" permission sees the
   add/edit/delete buttons, but the server actions only allow the farm creator or a MANAGER, so every try
   ends in "Unauthorized". The desktop copies this exactly (buttons shown, action refused). Intended?

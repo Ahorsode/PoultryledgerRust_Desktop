@@ -5,6 +5,10 @@
 use pl_domain::access::AuthContext;
 use pl_domain::flock::{self, FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use pl_domain::house::{self, HouseArgs, HouseDeleteArgs};
+use pl_domain::mortality::{
+    self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
+    IsolationRoomArgs,
+};
 use pl_domain::{time, DomainError, Mutation};
 use rusqlite::{params, OptionalExtension, Transaction};
 use serde_json::{json, Value};
@@ -39,6 +43,12 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::FlockUpdate(a) => Mutation::FlockUpdate(flock_update(tx, ctx, a)?),
         Mutation::FlockDelete(a) => Mutation::FlockDelete(flock_delete(tx, ctx, a)?),
         Mutation::FlockRestore(a) => Mutation::FlockRestore(flock_restore(tx, ctx, a)?),
+        Mutation::HealthEventLog(a) => Mutation::HealthEventLog(health_event_log(tx, ctx, a)?),
+        Mutation::IsolationReturn(a) => Mutation::IsolationReturn(isolation_return(tx, ctx, a)?),
+        Mutation::IsolationDeath(a) => Mutation::IsolationDeath(isolation_death(tx, ctx, a)?),
+        Mutation::IsolationRoomCreate(a) => {
+            Mutation::IsolationRoomCreate(isolation_room_create(tx, ctx, a)?)
+        }
     })
 }
 
@@ -266,5 +276,147 @@ fn flock_restore(
     if n == 0 {
         return Err(DomainError::failed(flock::RESTORE_FAILED).into());
     }
+    Ok(a)
+}
+
+/// Moves head counts by the given amounts. False when the unit is not on this farm.
+fn move_counts(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    batch_id: &str,
+    current: i64,
+    isolated: i64,
+    at: &str,
+) -> rusqlite::Result<bool> {
+    let n = tx.execute(
+        r#"UPDATE batches SET "currentCount" = "currentCount" + ?3,
+               "isolationCount" = "isolationCount" + ?4, "updatedAt" = ?5
+           WHERE id = ?1 AND "farmId" = ?2"#,
+        params![batch_id, ctx.farm_id, current, isolated, at],
+    )?;
+    Ok(n > 0)
+}
+
+fn isolated_count(tx: &Transaction<'_>, ctx: &AuthContext, batch_id: &str) -> Result<i64> {
+    tx.query_row(
+        r#"SELECT "isolationCount" FROM batches WHERE id = ?1 AND "farmId" = ?2"#,
+        params![batch_id, ctx.farm_id],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| DomainError::failed(mortality::BATCH_NOT_FOUND).into())
+}
+
+fn insert_mortality(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: &HealthEventArgs,
+) -> rusqlite::Result<usize> {
+    tx.execute(
+        r#"INSERT INTO mortality (id, "batchId", count, reason, "logDate", "userId", "createdAt",
+               category, "farmId", sub_category, isolation_room_id, type)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?7, ?8, ?9, ?10, ?11)"#,
+        params![
+            a.id,
+            a.batch_id,
+            a.count,
+            a.reason,
+            a.at,
+            ctx.user_id,
+            a.category,
+            ctx.farm_id,
+            a.sub_category,
+            a.isolation_room_id,
+            a.kind.as_str()
+        ],
+    )
+}
+
+fn health_event_log(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: HealthEventArgs,
+) -> Result<HealthEventArgs> {
+    mortality::authorize(ctx)?;
+    let a = a.normalize();
+    or_fail(insert_mortality(tx, ctx, &a), mortality::LOG_FAILED)?;
+    // Sick birds leave the main count and join the isolated one; dead birds just leave.
+    let isolated = match a.kind {
+        HealthEventType::Sick => a.count,
+        HealthEventType::Dead => 0,
+    };
+    let found = or_fail(
+        move_counts(tx, ctx, &a.batch_id, -a.count, isolated, &a.at),
+        mortality::LOG_FAILED,
+    )?;
+    if !found {
+        return Err(DomainError::failed(mortality::LOG_FAILED).into());
+    }
+    Ok(a)
+}
+
+fn isolation_return(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: IsolationReturnArgs,
+) -> Result<IsolationReturnArgs> {
+    mortality::authorize(ctx)?;
+    if isolated_count(tx, ctx, &a.batch_id)? < a.count {
+        return Err(DomainError::failed(mortality::NOT_ENOUGH_TO_RETURN).into());
+    }
+    or_fail(
+        move_counts(tx, ctx, &a.batch_id, a.count, -a.count, &a.at),
+        mortality::RETURN_FAILED,
+    )?;
+    Ok(a)
+}
+
+fn isolation_death(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: IsolationDeathArgs,
+) -> Result<IsolationDeathArgs> {
+    mortality::authorize(ctx)?;
+    if isolated_count(tx, ctx, &a.batch_id)? < a.count {
+        return Err(DomainError::failed(mortality::NOT_ENOUGH_ISOLATED).into());
+    }
+    let row = HealthEventArgs {
+        id: a.id.clone(),
+        batch_id: a.batch_id.clone(),
+        kind: HealthEventType::Dead,
+        count: a.count,
+        isolation_room_id: None,
+        category: mortality::UNKNOWN_CATEGORY.into(),
+        sub_category: mortality::UNKNOWN_CAUSE.into(),
+        reason: "Mortality while in isolation".into(),
+        at: a.at.clone(),
+    };
+    or_fail(
+        insert_mortality(tx, ctx, &row),
+        mortality::ISOLATION_DEATH_FAILED,
+    )?;
+    // The birds already left the main count when they were isolated.
+    or_fail(
+        move_counts(tx, ctx, &a.batch_id, 0, -a.count, &a.at),
+        mortality::ISOLATION_DEATH_FAILED,
+    )?;
+    Ok(a)
+}
+
+fn isolation_room_create(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    a: IsolationRoomArgs,
+) -> Result<IsolationRoomArgs> {
+    mortality::authorize_room(ctx)?;
+    let a = a.validate()?;
+    or_fail(
+        tx.execute(
+            r#"INSERT INTO isolation_rooms (id, "farmId", name, capacity, "userId", "createdAt", "updatedAt")
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)"#,
+            params![a.id, ctx.farm_id, a.name, a.capacity, ctx.user_id, a.at],
+        ),
+        mortality::ROOM_FAILED,
+    )?;
     Ok(a)
 }

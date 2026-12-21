@@ -4,7 +4,11 @@
 use rusqlite_migration::{Migrations, M};
 
 pub(crate) fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(V1_SYNC_CORE), M::up(V2_FARM_CORE)])
+    Migrations::new(vec![
+        M::up(V1_SYNC_CORE),
+        M::up(V2_FARM_CORE),
+        M::up(V3_MORTALITY),
+    ])
 }
 
 /// Outbox of local mutations waiting to reach the server, and per-farm pull cursors.
@@ -161,4 +165,37 @@ CREATE TABLE delete_logs (
     reason            TEXT
 );
 CREATE INDEX delete_logs_farm ON delete_logs (farm_id);
+"#;
+
+/// P3: deaths, sick birds and isolation rooms.
+const V3_MORTALITY: &str = r#"
+CREATE TABLE isolation_rooms (
+    id           TEXT PRIMARY KEY,
+    "farmId"     TEXT NOT NULL REFERENCES farms (id),
+    name         TEXT NOT NULL,
+    capacity     INTEGER NOT NULL,
+    "userId"     TEXT NOT NULL DEFAULT 'user_placeholder',
+    "createdAt"  TEXT NOT NULL,
+    "updatedAt"  TEXT NOT NULL
+);
+CREATE INDEX isolation_rooms_farm ON isolation_rooms ("farmId");
+
+CREATE TABLE mortality (
+    id                 TEXT PRIMARY KEY,
+    "batchId"          TEXT NOT NULL REFERENCES batches (id),
+    count              INTEGER NOT NULL,
+    reason             TEXT,
+    "logDate"          TEXT NOT NULL,
+    "userId"           TEXT NOT NULL DEFAULT 'user_placeholder',
+    "createdAt"        TEXT NOT NULL,
+    category           TEXT,
+    "farmId"           TEXT NOT NULL DEFAULT 'farm_placeholder' REFERENCES farms (id),
+    sub_category       TEXT,
+    isolation_room_id  TEXT REFERENCES isolation_rooms (id),
+    type               TEXT NOT NULL DEFAULT 'DEAD' CHECK (type IN ('SICK', 'DEAD')),
+    is_deleted         INTEGER NOT NULL DEFAULT 0,
+    deleted_at         TEXT
+);
+CREATE INDEX mortality_farm_type_date ON mortality ("farmId", type, "logDate");
+CREATE INDEX mortality_batch_date ON mortality ("batchId", "logDate");
 "#;

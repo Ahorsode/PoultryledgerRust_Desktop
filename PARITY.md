@@ -1,6 +1,6 @@
 # Web → desktop parity
 
-**Last ported web commit:** `4ef981a` (poultry-pms `main`, 2026-12-14)
+**Last ported web commit:** `f120852` (poultry-pms `main`; `f120852` only moved `src/lib` files, so rows ported at `4ef981a` still hold)
 
 Status values: `todo` · `in progress` · `done` · `n/a` (with a reason).
 To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, then update the rows and the hash above.
@@ -11,15 +11,15 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 |---|---|---|---|---|
 | `/dashboard` (executive dashboard) | P5 | 4ef981a | todo | |
 | `/dashboard/houses` | P2 | 4ef981a | in progress | offline add/edit/delete done (owner/manager rule, FK refusal, copy); sync waits on the server decision |
-| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log; not yet: Manage link, mortality, quick sell, batch reports button, financial setup after add, double-click to manage |
+| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick); not yet: Manage link, quick sell, batch reports button, financial setup after add, double-click to manage |
 | `/dashboard/flocks/[id]` | P3 | 4ef981a | todo | flock detail |
 | `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/feed` | P3 | 4ef981a | todo | + feed formulations, feed source rules |
 | `/dashboard/feed/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/eggs` | P3 | 4ef981a | todo | + egg categories |
 | `/dashboard/eggs/analytics` | P5 | 4ef981a | todo | |
-| `/dashboard/mortality` | P3 | 4ef981a | todo | active flock vs quarantine |
-| `/dashboard/quarantine` | P3 | 4ef981a | todo | isolation rooms |
+| `/dashboard/mortality` | P3 | f120852 | done | totals, quick logger, history (50 newest, like the web); "Explore" link waits for the flock detail page |
+| `/dashboard/quarantine` | P3 | f120852 | done | rooms, isolate (with new-room path), recover / died; no plan-feature lock in local mode |
 | `/dashboard/health` | P3 | 4ef981a | todo | health records, vaccination & medication schedules |
 | `/dashboard/climate` | P3 | 4ef981a | todo | |
 | `/dashboard/inventory` | P4 | 4ef981a | todo | active / used-up |

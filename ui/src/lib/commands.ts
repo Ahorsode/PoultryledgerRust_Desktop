@@ -4,9 +4,13 @@ import type { CommandError } from "../bindings/CommandError";
 import type { FlockCreateInput } from "../bindings/FlockCreateInput";
 import type { FlockUpdateInput } from "../bindings/FlockUpdateInput";
 import type { FlockView } from "../bindings/FlockView";
+import type { HealthEventInput } from "../bindings/HealthEventInput";
 import type { HouseInput } from "../bindings/HouseInput";
 import type { HouseView } from "../bindings/HouseView";
+import type { IsolationRoomView } from "../bindings/IsolationRoomView";
 import type { LivestockCatalog } from "../bindings/LivestockCatalog";
+import type { MortalityLogView } from "../bindings/MortalityLogView";
+import type { MortalityReason } from "../bindings/MortalityReason";
 import type { Saved } from "../bindings/Saved";
 import type { Session } from "../bindings/Session";
 import type { SyncStatus } from "../bindings/SyncStatus";
@@ -41,4 +45,12 @@ export const api = {
   flockCreate: (input: FlockCreateInput) => invoke<Saved>("flock_create", { input }),
   flockUpdate: (input: FlockUpdateInput) => invoke<null>("flock_update", { input }),
   flockDelete: (id: string, reason: string) => invoke<null>("flock_delete", { id, reason }),
+
+  mortalityReasons: () => invoke<MortalityReason[]>("mortality_reasons"),
+  mortalityList: () => invoke<MortalityLogView[]>("mortality_list"),
+  healthEventLog: (input: HealthEventInput) => invoke<Saved>("health_event_log", { input }),
+  isolationRoomsList: () => invoke<IsolationRoomView[]>("isolation_rooms_list"),
+  isolationRoomCreate: (name: string, capacity: number) => invoke<Saved>("isolation_room_create", { name, capacity }),
+  isolationReturn: (batchId: string, count: number) => invoke<null>("isolation_return", { batchId, count }),
+  isolationDeath: (batchId: string, count: number) => invoke<null>("isolation_death", { batchId, count }),
 };

@@ -55,6 +55,13 @@ pub fn run() {
             commands::flock_create,
             commands::flock_update,
             commands::flock_delete,
+            commands::mortality_reasons,
+            commands::mortality_list,
+            commands::isolation_rooms_list,
+            commands::health_event_log,
+            commands::isolation_return,
+            commands::isolation_death,
+            commands::isolation_room_create,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Poultry Ledger");

@@ -10,6 +10,7 @@ pub mod house;
 pub mod ids;
 pub mod livestock;
 pub mod money;
+pub mod mortality;
 pub mod mutation;
 pub mod role;
 pub mod time;

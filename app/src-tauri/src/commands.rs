@@ -8,10 +8,14 @@ use pl_domain::flock::{
 };
 use pl_domain::house::{HouseArgs, HouseDeleteArgs};
 use pl_domain::livestock::{livestock_unit, LivestockType};
+use pl_domain::mortality::{
+    self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
+    IsolationRoomArgs, MORTALITY_REASONS,
+};
 use pl_domain::{new_id, time, DomainError, Mutation};
 use pl_store::apply::ApplyError;
 use pl_store::outbox::OutboxCounts;
-use pl_store::views::{self, FlockView, HouseView};
+use pl_store::views::{self, FlockView, HouseView, IsolationRoomView, MortalityLogView};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
@@ -116,6 +120,8 @@ pub struct Session {
     pub can_manage_houses: bool,
     pub can_view_flocks: bool,
     pub can_edit_flocks: bool,
+    pub can_view_mortality: bool,
+    pub can_edit_mortality: bool,
 }
 
 #[tauri::command]
@@ -139,6 +145,8 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_manage_houses: ctx.can_manage_houses(),
             can_view_flocks: ctx.can(Module::Batches, Action::View),
             can_edit_flocks: ctx.can(Module::Batches, Action::Edit),
+            can_view_mortality: ctx.can(Module::Mortality, Action::View),
+            can_edit_mortality: ctx.can(Module::Mortality, Action::Edit),
         })
     })
 }
@@ -382,5 +390,142 @@ pub fn flock_delete(state: State<'_, AppState>, id: String, reason: String) -> R
             }),
         )?;
         Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- mortality, isolation
+
+/// A cause and its details, for the "Why" selects.
+#[derive(Debug, Serialize, TS)]
+#[ts(export)]
+pub struct MortalityReason {
+    pub category: String,
+    pub details: Vec<String>,
+}
+
+#[tauri::command]
+pub fn mortality_reasons() -> Vec<MortalityReason> {
+    MORTALITY_REASONS
+        .iter()
+        .map(|(category, details)| MortalityReason {
+            category: (*category).into(),
+            details: details.iter().map(|d| (*d).into()).collect(),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn mortality_list(state: State<'_, AppState>) -> Res<Vec<MortalityLogView>> {
+    with_store(&state, |store, ctx| {
+        Ok(views::mortality_logs(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+#[tauri::command]
+pub fn isolation_rooms_list(state: State<'_, AppState>) -> Res<Vec<IsolationRoomView>> {
+    with_store(&state, |store, ctx| {
+        Ok(views::isolation_rooms(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+/// "Log deaths" / "Isolate birds".
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HealthEventInput {
+    pub batch_id: String,
+    #[serde(rename = "type")]
+    #[ts(type = "\"SICK\" | \"DEAD\"")]
+    pub kind: String,
+    #[ts(type = "number")]
+    pub count: i64,
+    pub isolation_room_id: Option<String>,
+    pub category: String,
+    pub sub_category: String,
+    pub reason: String,
+}
+
+fn head_counts(store: &pl_store::Store, ctx: &AuthContext, batch_id: &str) -> Res<(i64, i64)> {
+    views::counts(store.conn(), &ctx.farm_id, batch_id)?
+        .ok_or_else(|| CommandError::msg(mortality::BATCH_NOT_FOUND))
+}
+
+#[tauri::command]
+pub fn health_event_log(state: State<'_, AppState>, input: HealthEventInput) -> Res<Saved> {
+    let kind = HealthEventType::parse(&input.kind)
+        .ok_or_else(|| CommandError::msg(mortality::LOG_FAILED))?;
+    with_store(&state, |store, ctx| {
+        let (current, _) = head_counts(store, ctx, &input.batch_id)?;
+        let id = new_id();
+        let args = HealthEventArgs {
+            id: id.clone(),
+            batch_id: input.batch_id,
+            kind,
+            count: input.count,
+            isolation_room_id: input.isolation_room_id,
+            category: input.category,
+            sub_category: input.sub_category,
+            reason: input.reason,
+            at: time::now(),
+        };
+        args.validate_form(current).map_err(ApplyError::from)?;
+        store.run_mutation(ctx, Mutation::HealthEventLog(args))?;
+        Ok(Saved { id })
+    })
+}
+
+#[tauri::command]
+pub fn isolation_return(state: State<'_, AppState>, batch_id: String, count: i64) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        let (_, isolated) = head_counts(store, ctx, &batch_id)?;
+        mortality::validate_isolation_count(count, isolated).map_err(ApplyError::from)?;
+        store.run_mutation(
+            ctx,
+            Mutation::IsolationReturn(IsolationReturnArgs {
+                batch_id,
+                count,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn isolation_death(state: State<'_, AppState>, batch_id: String, count: i64) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        let (_, isolated) = head_counts(store, ctx, &batch_id)?;
+        mortality::validate_isolation_count(count, isolated).map_err(ApplyError::from)?;
+        store.run_mutation(
+            ctx,
+            Mutation::IsolationDeath(IsolationDeathArgs {
+                id: new_id(),
+                batch_id,
+                count,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn isolation_room_create(
+    state: State<'_, AppState>,
+    name: String,
+    capacity: i64,
+) -> Res<Saved> {
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::IsolationRoomCreate(IsolationRoomArgs {
+                id: id.clone(),
+                name,
+                capacity,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
     })
 }

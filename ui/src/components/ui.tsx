@@ -21,6 +21,7 @@ const QUICK_TONES = {
   open: "text-accent bg-accent/10 border-accent/30 hover:bg-accent/20",
   restore: "text-steel bg-steel/10 border-steel/30 hover:bg-steel/20",
   edit: "text-steel bg-steel/10 border-steel/30 hover:bg-steel/20",
+  mortality: "text-clay bg-clay/10 border-clay/30 hover:bg-clay/20",
   delete: "text-neg bg-neg/10 border-neg/30 hover:bg-neg/20",
 } as const;
 

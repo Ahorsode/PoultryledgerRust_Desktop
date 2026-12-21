@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bird, CloudOff, Home, ShieldAlert } from "lucide-react";
+import { Activity, Bird, CloudOff, Home, ShieldAlert, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { FlockView } from "./bindings/FlockView";
 import type { HouseView } from "./bindings/HouseView";
+import type { IsolationRoomView } from "./bindings/IsolationRoomView";
 import type { LivestockCatalog } from "./bindings/LivestockCatalog";
+import type { MortalityLogView } from "./bindings/MortalityLogView";
+import type { MortalityReason } from "./bindings/MortalityReason";
 import type { Session } from "./bindings/Session";
 import type { SyncStatus } from "./bindings/SyncStatus";
 import { api, errorMessage } from "./lib/commands";
@@ -11,8 +14,18 @@ import { cn } from "./lib/format";
 import { ToastProvider } from "./components/toast";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
+import MortalityPage from "./pages/Mortality";
+import QuarantinePage from "./pages/Quarantine";
 
-type Page = "flocks" | "houses";
+type Page = "flocks" | "houses" | "mortality" | "quarantine";
+
+/** The web sidebar's Farm group, in its order (app-navigation.ts). */
+const NAV: Array<{ page: Page; label: string; Icon: typeof Bird; canView: (s: Session) => boolean }> = [
+  { page: "flocks", label: "Livestock", Icon: Bird, canView: (s) => s.canViewFlocks },
+  { page: "houses", label: "Houses", Icon: Home, canView: (s) => s.canViewHouses },
+  { page: "mortality", label: "Mortality", Icon: XCircle, canView: (s) => s.canViewMortality },
+  { page: "quarantine", label: "Quarantine", Icon: Activity, canView: (s) => s.canViewMortality },
+];
 
 type Data = {
   info: AppInfo;
@@ -21,6 +34,9 @@ type Data = {
   houses: HouseView[];
   flocks: FlockView[];
   catalog: LivestockCatalog;
+  reasons: MortalityReason[];
+  mortality: MortalityLogView[];
+  rooms: IsolationRoomView[];
 };
 
 /** The web's /dashboard/unauthorized screen. */
@@ -60,15 +76,18 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [info, session, sync, houses, flocks, catalog] = await Promise.all([
+      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms] = await Promise.all([
         api.appInfo(),
         api.session(),
         api.syncStatus(),
         api.housesList(),
         api.flocksList(),
         api.livestockCatalog(),
+        api.mortalityReasons(),
+        api.mortalityList(),
+        api.isolationRoomsList(),
       ]);
-      setData({ info, session, sync, houses, flocks, catalog });
+      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms });
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -102,8 +121,15 @@ export default function App() {
             <p className="mt-0.5 truncate text-sm text-fg-3">{session.farmName}</p>
           </div>
           <nav className="flex-1 space-y-1 p-3">
-            <NavItem active={page === "flocks"} onClick={() => setPage("flocks")} icon={<Bird className="h-4 w-4" strokeWidth={1.5} />} label="Livestock" />
-            <NavItem active={page === "houses"} onClick={() => setPage("houses")} icon={<Home className="h-4 w-4" strokeWidth={1.5} />} label="Houses" />
+            {NAV.map(({ page: target, label, Icon }) => (
+              <NavItem
+                key={target}
+                active={page === target}
+                onClick={() => setPage(target)}
+                icon={<Icon className="h-4 w-4" strokeWidth={1.5} />}
+                label={label}
+              />
+            ))}
           </nav>
           <div className="space-y-1 border-t border-fg/[0.08] px-5 py-4 text-xs text-fg-3">
             <p className="flex items-center gap-2 font-medium text-fg-2">
@@ -125,23 +151,39 @@ export default function App() {
             </div>
           ) : null}
           <main className="custom-scrollbar flex-1 overflow-y-auto">
-            {page === "houses" ? (
-              session.canViewHouses ? (
-                <HousesPage houses={data.houses} canEdit={session.canEditHouses} onChanged={load} />
-              ) : (
-                <Unauthorized />
-              )
-            ) : session.canViewFlocks ? (
+            {!NAV.find((n) => n.page === page)?.canView(session) ? (
+              <Unauthorized />
+            ) : page === "houses" ? (
+              <HousesPage houses={data.houses} canEdit={session.canEditHouses} onChanged={load} />
+            ) : page === "flocks" ? (
               <FlocksPage
                 flocks={data.flocks}
                 houses={data.houses}
                 catalog={data.catalog}
+                reasons={data.reasons}
+                rooms={data.rooms}
                 canEdit={session.canEditFlocks}
                 canManageHouses={session.canManageHouses}
                 onChanged={load}
               />
+            ) : page === "mortality" ? (
+              <MortalityPage
+                flocks={data.flocks}
+                logs={data.mortality}
+                catalog={data.catalog}
+                reasons={data.reasons}
+                canEdit={session.canEditMortality}
+                onChanged={load}
+              />
             ) : (
-              <Unauthorized />
+              <QuarantinePage
+                flocks={data.flocks}
+                rooms={data.rooms}
+                catalog={data.catalog}
+                reasons={data.reasons}
+                canEdit={session.canEditMortality}
+                onChanged={load}
+              />
             )}
           </main>
         </div>

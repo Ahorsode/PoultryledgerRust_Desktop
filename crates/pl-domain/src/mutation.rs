@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::flock::{FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use crate::house::{HouseArgs, HouseDeleteArgs};
+use crate::mortality::{
+    HealthEventArgs, IsolationDeathArgs, IsolationReturnArgs, IsolationRoomArgs,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "name", content = "args")]
@@ -23,6 +26,14 @@ pub enum Mutation {
     FlockDelete(FlockDeleteArgs),
     #[serde(rename = "flock.restore")]
     FlockRestore(FlockRestoreArgs),
+    #[serde(rename = "health_event.log")]
+    HealthEventLog(HealthEventArgs),
+    #[serde(rename = "isolation.return")]
+    IsolationReturn(IsolationReturnArgs),
+    #[serde(rename = "isolation.death")]
+    IsolationDeath(IsolationDeathArgs),
+    #[serde(rename = "isolation_room.create")]
+    IsolationRoomCreate(IsolationRoomArgs),
 }
 
 impl Mutation {
@@ -35,6 +46,10 @@ impl Mutation {
             Mutation::FlockUpdate(_) => "flock.update",
             Mutation::FlockDelete(_) => "flock.delete",
             Mutation::FlockRestore(_) => "flock.restore",
+            Mutation::HealthEventLog(_) => "health_event.log",
+            Mutation::IsolationReturn(_) => "isolation.return",
+            Mutation::IsolationDeath(_) => "isolation.death",
+            Mutation::IsolationRoomCreate(_) => "isolation_room.create",
         }
     }
 

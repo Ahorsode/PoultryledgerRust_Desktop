@@ -172,6 +172,22 @@ pub fn status_label(status: &str) -> String {
     }
 }
 
+/// `Number.toLocaleString()` in en-US for whole numbers: 12000 -> "12,000".
+pub fn group_thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 {
+        out.insert(0, '-');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,5 +243,17 @@ mod tests {
             );
         }
         assert!(LivestockType::Other.breeds().is_empty());
+    }
+
+    #[test]
+    fn groups_thousands() {
+        for (n, s) in [
+            (0, "0"),
+            (999, "999"),
+            (1000, "1,000"),
+            (-1234567, "-1,234,567"),
+        ] {
+            assert_eq!(group_thousands(n), s);
+        }
     }
 }

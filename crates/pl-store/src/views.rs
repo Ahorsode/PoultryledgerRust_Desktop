@@ -3,7 +3,7 @@
 
 use pl_domain::flock::head_count;
 use pl_domain::livestock::{breed_display_name, format_livestock_type, status_label};
-use rusqlite::{params, Connection, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
 use crate::Result;
@@ -163,6 +163,86 @@ pub fn flocks(conn: &Connection, farm_id: &str) -> Result<Vec<FlockView>> {
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![farm_id], flock_row)?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// A unit's current and isolated head counts, for form checks.
+pub fn counts(conn: &Connection, farm_id: &str, batch_id: &str) -> Result<Option<(i64, i64)>> {
+    Ok(conn
+        .query_row(
+            r#"SELECT "currentCount", "isolationCount" FROM batches WHERE id = ?1 AND "farmId" = ?2"#,
+            params![batch_id, farm_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// One isolation room (`getIsolationRooms`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct IsolationRoomView {
+    pub id: String,
+    pub name: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub capacity: i64,
+}
+
+pub fn isolation_rooms(conn: &Connection, farm_id: &str) -> Result<Vec<IsolationRoomView>> {
+    let mut stmt = conn.prepare(
+        r#"SELECT id, name, capacity FROM isolation_rooms
+           WHERE "farmId" = ?1 ORDER BY "createdAt", rowid"#,
+    )?;
+    let rows = stmt.query_map([farm_id], |r| {
+        Ok(IsolationRoomView {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            capacity: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<std::result::Result<_, _>>()?)
+}
+
+/// One row of the historical mortality record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct MortalityLogView {
+    pub id: String,
+    pub batch_id: String,
+    pub batch_name: String,
+    pub type_label: String,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub count: i64,
+    pub log_date: String,
+    pub category: Option<String>,
+    pub sub_category: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// The 50 latest deaths, newest first (`getAllMortalityLogs`). Like the web
+/// query it does not filter deleted rows: nothing deletes them yet.
+pub fn mortality_logs(conn: &Connection, farm_id: &str) -> Result<Vec<MortalityLogView>> {
+    let mut stmt = conn.prepare(
+        r#"SELECT m.id, m."batchId", b."batchName", b.type, m.count, m."logDate",
+                  m.category, m.sub_category, m.reason
+           FROM mortality m JOIN batches b ON b.id = m."batchId"
+           WHERE m."farmId" = ?1 AND m.type = 'DEAD'
+           ORDER BY m."logDate" DESC, m.rowid DESC LIMIT 50"#,
+    )?;
+    let rows = stmt.query_map([farm_id], |r| {
+        Ok(MortalityLogView {
+            id: r.get(0)?,
+            batch_id: r.get(1)?,
+            batch_name: r.get(2)?,
+            type_label: format_livestock_type(&r.get::<_, String>(3)?),
+            count: r.get(4)?,
+            log_date: r.get(5)?,
+            category: r.get(6)?,
+            sub_category: r.get(7)?,
+            reason: r.get(8)?,
+        })
+    })?;
     Ok(rows.collect::<std::result::Result<_, _>>()?)
 }
 
