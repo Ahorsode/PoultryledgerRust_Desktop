@@ -1,6 +1,34 @@
 # Progress
 
-## Current phase: P6 – Team, inbox, notifications, settings (next)
+## Current phase: P6 – Team and admin bits (the offline parts are done; the rest needs the server)
+
+### Done in P6
+- Settings (`settings_data`): farm details, country with its currency, reminder times, egg and sales defaults,
+  low-feed levels. Mutations `farm.update`, `farm.country`, `farm_settings.update`, `sales_settings.update`,
+  `inventory.reorder_level`. The egg form, sales form, dashboard and inbox read them.
+- Trash (`trash_list`) and the audit log (`audit_data`), with `egg_production.restore`, `feeding.restore`,
+  `expense.restore`, `order.restore`, `inventory.restore` beside the older `flock.restore`.
+- Profile: `profile.update` (schema v10 adds `users.middle_name`), and "Download my data", a JSON file of every
+  farm table saved to Downloads (`data_export`; a test fails if a new table is forgotten).
+- Inbox (`inbox_data`): `farm-alerts.ts` ported to `pl-domain::alerts` with the web's own tests.
+- Daily reminders on this computer (`reminders.rs`): a Windows notification when eggs or feeding are not logged by
+  the set time, once a day each, checked every minute while the app is open. New dependency:
+  `tauri-plugin-notification`.
+- Team: the members this computer knows, read-only.
+
+- The menu and the page scroll separately, and each page opens at its top.
+- Looked at in the built app, saving nothing: settings, trash, deletions with details, profile, inbox, team. The
+  Windows notification itself has not been seen yet (its once-a-day rule is tested), and saving settings,
+  restoring and exporting are covered by tests only.
+
+### Waiting for the server (P1 decision)
+Inviting and changing staff, team chat, messages and announcements from Poultry Ledger, plans (Solo / Team, license
+upgrade), connected devices, passwords, and account deletion. With no server there is nobody to chat with, so the
+prompt's "queued sends" wait too.
+
+### Next (P7)
+Signed installer, auto-update, crash logging, backup and restore of the local database, a speed pass and a final
+parity sweep.
 
 ## P5 – Dashboard, analytics and reports (offline, done)
 
@@ -22,9 +50,6 @@
 - No schema change. Not ported: `productivity-index.ts` (the web works it out but no screen shows it) and the
   old `sales` table (below).
 
-### Next (P6)
-Team, inbox and messages, notifications with local reminders, settings, trash, profile, audit log. Most of the
-team and messaging parts need the server.
 
 ## P4 – Commerce and finance (offline, done)
 
@@ -157,6 +182,19 @@ option that changes neither the web app nor the live database: the offline core.
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **Restore in the audit log's Deletions tab never works on the web.** The app saves deleted records as JSON, but
+  `restoreDeletedRecord` expects an older header-and-values format and answers "Invalid log data format". The
+  details window shows the raw JSON for the same reason. On the desktop the button takes the record out of the trash,
+  shows only while it is there, and the details are readable. Deleted ledger entries cannot be restored in either app.
+- **The growth target in Settings cannot be saved on the web**: the list shows "undefined" names and saves "not a
+  number", and no screen uses the value. The desktop leaves the section out.
+- **Anyone signed in can change farm and sales settings and feed levels** by calling the actions directly; only the
+  page is limited to owners and managers. The desktop copies this in its rules, and limits the page the same way.
+- **Feedings can be restored without any permission**, and the web's restore does not limit them to the farm. The
+  desktop keeps the missing permission check but limits it to the farm.
+- **Restoring moves no stock or head counts**, as deleting does not either. The desktop copies this.
+- **"Alert below" says kg on the web** for every feed; the desktop shows the item's own unit. The trash says bags
+  for feedings, not kg.
 - **Owners see one of two dashboards on the web.** PREMIUM farms get "Farm summary", the others the overview.
   This computer does not know the plan, so the desktop lets owners switch, starting on the overview.
 - **Web bugs the desktop does not copy**, because the page would be empty or wrong:

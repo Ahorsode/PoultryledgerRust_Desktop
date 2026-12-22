@@ -952,3 +952,51 @@ export function SearchSelect({
     </FieldShell>
   );
 }
+
+/** The web's `Switch`: an on/off setting with its label on the left. */
+export function Switch({
+  checked,
+  onChange,
+  label,
+  hint,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  const id = useId();
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-4 py-2">
+      <div className="min-w-0">
+        <label htmlFor={id} className="block cursor-pointer text-sm font-medium leading-5 text-fg">
+          {label}
+        </label>
+        {hint ? <p className="mt-0.5 text-[13px] leading-5 text-fg-3">{hint}</p> : null}
+      </div>
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          "relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-150",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 disabled:cursor-not-allowed disabled:opacity-50",
+          checked ? "border-accent bg-accent" : "border-fg/20 bg-fg/10",
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "inline-block h-5 w-5 rounded-full shadow-sm transition-transform duration-150",
+            checked ? "translate-x-6 bg-accent-fg" : "translate-x-0.5 bg-fg-2",
+          )}
+        />
+      </button>
+    </div>
+  );
+}

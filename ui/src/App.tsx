@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { Activity, Banknote, BarChart3, Bird, CloudOff, Egg, FileText, HeartPulse, Home, LayoutDashboard, LayoutGrid, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Activity, Banknote, BarChart3, Bird, CloudOff, Egg, FileText, HeartPulse, Home, Inbox, LayoutDashboard, LayoutGrid, Settings, ShieldCheck, User, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggSaleView } from "./bindings/EggSaleView";
 import type { EggLogView } from "./bindings/EggLogView";
@@ -24,6 +24,10 @@ import DashboardPage from "./pages/Dashboard";
 import ComparePage from "./pages/Compare";
 import ReportsPage from "./pages/Reports";
 import { EggAnalyticsPage, FeedAnalyticsPage, FlockPerformancePage, SalesAnalyticsPage } from "./pages/Analytics";
+import SettingsPage, { type SettingsTab } from "./pages/Settings";
+import { AuditPage, TrashPage } from "./pages/Records";
+import { ProfilePage, TeamPage } from "./pages/Account";
+import InboxPage from "./pages/Inbox";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
 import FlockDetailPage from "./pages/FlockDetail";
@@ -43,11 +47,17 @@ type Page =
   | "dashboard"
   | "compare"
   | "reports"
+  | "profile"
+  | "inbox"
+  | "team"
+  | "audit"
+  | "settings"
   // Pages under another one: the sidebar marks their parent.
   | "flock-reports"
   | "egg-analytics"
   | "feed-analytics"
   | "sales-analytics"
+  | "trash"
   | "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "sales" | "customers" | "suppliers" | "finance" | "inventory";
 
 type NavItem = {
@@ -61,12 +71,16 @@ type NavItem = {
 };
 
 const WORKERS = ["OWNER", "MANAGER", "WORKER"];
+const ALL_ROLES = ["OWNER", "MANAGER", "WORKER", "CASHIER", "ACCOUNTANT", "FINANCE_OFFICER"];
+const LEADERS = ["OWNER", "MANAGER"];
+const isLeader = (s: Session) => LEADERS.includes(s.role);
 
 const PARENT: Partial<Record<Page, Page>> = {
   "flock-reports": "flocks",
   "egg-analytics": "eggs",
   "feed-analytics": "feed",
   "sales-analytics": "sales",
+  trash: "settings",
 };
 
 /** `DASHBOARD_NAV_ITEM`: ahead of the groups. */
@@ -132,6 +146,16 @@ const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
         roles: ["OWNER", "MANAGER", "ACCOUNTANT"],
         canView: (s) => s.canViewInventory,
       },
+    ],
+  },
+  {
+    name: "Governance",
+    items: [
+      { page: "profile", label: "My Profile", Icon: User, roles: ALL_ROLES, canView: () => true },
+      { page: "inbox", label: "Inbox", Icon: Inbox, roles: ALL_ROLES, canView: () => true },
+      { page: "team", label: "Team Management", Icon: Users, roles: LEADERS, canView: (s) => s.canViewTeam },
+      { page: "audit", label: "Audit Logs", Icon: ShieldCheck, roles: LEADERS, canView: isLeader },
+      { page: "settings", label: "Settings", Icon: Settings, roles: LEADERS, canView: isLeader },
     ],
   },
 ];
@@ -200,6 +224,7 @@ export default function App() {
   const [sellFlockId, setSellFlockId] = useState<string | null>(null);
   /** The page opens with its form showing (the web's `?quick=`). */
   const [quick, setQuick] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("farm");
   const closeStatement = useCallback(() => setPartnerId(null), []);
 
   const load = useCallback(async () => {
@@ -253,6 +278,12 @@ export default function App() {
     void load();
   }, [load]);
 
+  // Each page opens at its top, not where the last one was scrolled to.
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (main.current) main.current.scrollTop = 0;
+  }, [page, flockId, partnerId, stockItemId]);
+
   if (error) {
     return (
       <main className="min-h-screen bg-page p-10">
@@ -268,11 +299,12 @@ export default function App() {
   const currency = farmCurrency(session.farmCountry, session.settingsCurrency);
   const pending = sync.outbox.pending;
   /** Opens a page from its start, as following a link does on the web. */
-  const go = (target: Page, options: { flock?: string; sell?: string; quick?: boolean } = {}) => {
+  const go = (target: Page, options: { flock?: string; sell?: string; quick?: boolean; settings?: SettingsTab } = {}) => {
     setPage(target);
     setFlockId(options.flock ?? null);
     setSellFlockId(options.sell ?? null);
     setQuick(options.quick ?? false);
+    setSettingsTab(options.settings ?? "farm");
     setPartnerId(null);
     setStockItemId(null);
   };
@@ -282,13 +314,13 @@ export default function App() {
 
   return (
     <ToastProvider>
-      <div className="flex min-h-screen bg-page text-fg">
+      <div className="flex h-screen overflow-hidden bg-page text-fg">
         <aside className="flex w-60 shrink-0 flex-col border-r border-fg/[0.08] bg-card">
           <div className="border-b border-fg/[0.08] px-5 py-4">
             <p className="text-base font-semibold tracking-tight">Poultry Ledger</p>
             <p className="mt-0.5 truncate text-sm text-fg-3">{session.farmName}</p>
           </div>
-          <nav className="flex-1 space-y-1 p-3">
+          <nav aria-label="Main" className="custom-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
             {DASHBOARD.roles.includes(session.role) ? (
               <div className="pb-2">
                 <NavItem
@@ -330,14 +362,14 @@ export default function App() {
           </div>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {session.localOnly ? (
             <div role="note" className="border-b border-yolk/30 bg-yolk/10 px-6 py-2.5 text-sm text-fg-2">
               <span className="font-semibold text-fg">Local mode.</span> Signing in and syncing with the web app are not
               ready yet, so everything you enter stays on this computer for now.
             </div>
           ) : null}
-          <main className="custom-scrollbar flex-1 overflow-y-auto">
+          <main ref={main} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
             {!NAV.find((n) => n.page === section)?.canView(session) ? (
               <Unauthorized />
             ) : page === "dashboard" ? (
@@ -360,6 +392,28 @@ export default function App() {
                 currency={currency}
                 onOpenFlock={openFlock}
               />
+            ) : page === "profile" ? (
+              <ProfilePage onChanged={load} />
+            ) : page === "inbox" ? (
+              <InboxPage
+                canEditReminders={isLeader(session)}
+                onHome={goHome}
+                onOpen={(target) => go(target)}
+                onOpenReminders={() => go("settings", { settings: "notifications" })}
+              />
+            ) : page === "team" ? (
+              <TeamPage role={session.role} />
+            ) : page === "audit" ? (
+              <AuditPage currency={currency} onChanged={load} />
+            ) : page === "settings" ? (
+              <SettingsPage
+                initialTab={settingsTab}
+                onChanged={load}
+                onOpenHouses={() => go("houses")}
+                onOpenTrash={() => go("trash")}
+              />
+            ) : page === "trash" ? (
+              <TrashPage currency={currency} onBack={() => go("settings")} onChanged={load} />
             ) : page === "flock-reports" ? (
               <FlockPerformancePage currency={currency} onHome={goHome} onBack={() => go("flocks")} />
             ) : page === "egg-analytics" ? (

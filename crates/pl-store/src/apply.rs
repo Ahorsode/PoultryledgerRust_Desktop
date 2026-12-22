@@ -2,6 +2,7 @@
 //! come from the args, so replaying a pending mutation after a pull gives the
 //! same rows. Rules and messages follow the web server actions.
 
+use crate::apply_admin as adm;
 use crate::apply_finance as fin;
 use crate::apply_inventory as inv;
 use crate::apply_sales as sales;
@@ -21,6 +22,7 @@ use pl_domain::mortality::{
     IsolationRoomArgs,
 };
 use pl_domain::partner::{self, PartnerCreateArgs, PartnerKind};
+use pl_domain::settings::Restorable;
 use pl_domain::weight::{self, WeightLogArgs};
 use pl_domain::{time, DomainError, Money, Mutation};
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -113,6 +115,27 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::OrderCreate(a) => Mutation::OrderCreate(sales::order_create(tx, ctx, a)?),
         Mutation::OrderStatus(a) => Mutation::OrderStatus(sales::order_status(tx, ctx, a)?),
         Mutation::PaymentRecord(a) => Mutation::PaymentRecord(sales::payment_record(tx, ctx, a)?),
+        Mutation::EggRestore(a) => {
+            Mutation::EggRestore(adm::restore(tx, ctx, Restorable::Eggs, a)?)
+        }
+        Mutation::FeedingRestore(a) => {
+            Mutation::FeedingRestore(adm::restore(tx, ctx, Restorable::Feeding, a)?)
+        }
+        Mutation::ExpenseRestore(a) => {
+            Mutation::ExpenseRestore(adm::restore(tx, ctx, Restorable::Expense, a)?)
+        }
+        Mutation::OrderRestore(a) => {
+            Mutation::OrderRestore(adm::restore(tx, ctx, Restorable::Order, a)?)
+        }
+        Mutation::InventoryRestore(a) => {
+            Mutation::InventoryRestore(adm::restore(tx, ctx, Restorable::Inventory, a)?)
+        }
+        Mutation::FarmUpdate(a) => Mutation::FarmUpdate(adm::farm_update(tx, ctx, a)?),
+        Mutation::FarmCountry(a) => Mutation::FarmCountry(adm::farm_country(tx, ctx, a)?),
+        Mutation::FarmSettings(a) => Mutation::FarmSettings(adm::farm_settings(tx, ctx, a)?),
+        Mutation::SalesSettings(a) => Mutation::SalesSettings(adm::sales_settings(tx, ctx, a)?),
+        Mutation::ReorderLevel(a) => Mutation::ReorderLevel(adm::reorder_level(tx, ctx, a)?),
+        Mutation::ProfileUpdate(a) => Mutation::ProfileUpdate(adm::profile_update(tx, ctx, a)?),
     })
 }
 

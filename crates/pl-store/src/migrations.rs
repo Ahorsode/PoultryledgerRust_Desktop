@@ -14,6 +14,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V7_COMMERCE),
         M::up(V8_LEDGER),
         M::up(V9_SALES),
+        M::up(V10_PROFILE),
     ])
 }
 
@@ -523,6 +524,9 @@ CREATE TABLE audit_logs (
 CREATE INDEX audit_logs_farm ON audit_logs (farm_id, created_at);
 CREATE INDEX audit_logs_user ON audit_logs (user_id);
 "#;
+
+/// P6: the middle name on the profile page.
+const V10_PROFILE: &str = "ALTER TABLE users ADD COLUMN middle_name TEXT;";
 
 /// P4: the farm's sales settings, and which flocks' eggs each sale took.
 const V9_SALES: &str = r#"

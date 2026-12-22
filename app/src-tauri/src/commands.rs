@@ -14,7 +14,8 @@ use pl_domain::finance::{
     LedgerSettleArgs, OtherCost,
 };
 use pl_domain::flock::{
-    FlockCreateArgs, FlockDeleteArgs, FlockUpdateArgs, GROWTH_TARGET_OPTIONS, STATUS_OPTIONS,
+    FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs, GROWTH_TARGET_OPTIONS,
+    STATUS_OPTIONS,
 };
 use pl_domain::health::{
     self as health, ItemRegisterArgs, ScheduleDeleteArgs, ScheduleEntry, ScheduleKind,
@@ -32,8 +33,13 @@ use pl_domain::partner::{PartnerCreateArgs, PartnerKind};
 use pl_domain::sale::{
     DiscountType, EggUnit, OrderCreateArgs, OrderStatusArgs, PaymentRecordArgs, SaleItemArgs,
 };
+use pl_domain::settings::{
+    FarmCountryArgs, FarmSettingsArgs, FarmUpdateArgs, ProfileUpdateArgs, ReorderLevelArgs,
+    RestoreArgs, SalesSettingsArgs,
+};
 use pl_domain::weight::WeightLogArgs;
 use pl_domain::{new_id, time, Decimal, DomainError, Mutation};
+use pl_store::admin::TrashItem;
 use pl_store::apply::ApplyError;
 use pl_store::inventory::{InventoryPageView, InventoryUsageView};
 use pl_store::outbox::OutboxCounts;
@@ -107,6 +113,14 @@ fn with_store<T>(
     f(&mut store, &ctx)
 }
 
+/// Runs one mutation whose result the UI does not need.
+fn run(state: &State<'_, AppState>, mutation: Mutation) -> Res<()> {
+    with_store(state, |store, ctx| {
+        store.run_mutation(ctx, mutation)?;
+        Ok(())
+    })
+}
+
 // ---------------------------------------------------------------- app
 
 /// Basic facts about this installation.
@@ -164,6 +178,7 @@ pub struct Session {
     pub can_edit_finance: bool,
     pub can_view_sales: bool,
     pub can_edit_sales: bool,
+    pub can_view_team: bool,
     /// `farms.country`: when set, it decides the currency (`getFarmMoney`).
     pub farm_country: Option<String>,
     /// `farm_settings.currency`, used when the farm has no country.
@@ -181,12 +196,12 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
                 |r| r.get(0),
             )
             .map_err(pl_store::StoreError::from)?;
-        let farm_country: Option<String> = store
+        let (farm_name, farm_country): (String, Option<String>) = store
             .conn()
             .query_row(
-                "SELECT country FROM farms WHERE id = ?1",
+                "SELECT name, country FROM farms WHERE id = ?1",
                 [&ctx.farm_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .map_err(pl_store::StoreError::from)?;
         let settings_currency: Option<String> = store
@@ -200,7 +215,7 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             .map_err(pl_store::StoreError::from)?;
         Ok(Session {
             local_only: true,
-            farm_name: state.profile.farm_name.clone(),
+            farm_name,
             user_name,
             role: ctx.role.to_string(),
             can_view_houses: ctx.can(Module::Houses, Action::View),
@@ -224,6 +239,7 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_edit_finance: ctx.can(Module::Finance, Action::Edit),
             can_view_sales: ctx.can(Module::Sales, Action::View),
             can_edit_sales: ctx.can(Module::Sales, Action::Edit),
+            can_view_team: ctx.can(Module::Team, Action::View),
             farm_country,
             settings_currency,
         })
@@ -2041,6 +2057,246 @@ pub fn farm_report(
             &end,
         )?)
     })
+}
+
+// ---------------------------------------------------------------- settings and records
+
+fn owners_and_managers(ctx: &AuthContext) -> Res<()> {
+    if pl_store::admin::can_open_audit(ctx) {
+        Ok(())
+    } else {
+        Err(CommandError::msg("Unauthorized"))
+    }
+}
+
+#[tauri::command]
+pub fn settings_data(state: State<'_, AppState>) -> Res<pl_store::admin::SettingsView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::admin::settings(store.conn(), ctx)?)
+    })
+}
+
+#[tauri::command]
+pub fn farm_update(
+    state: State<'_, AppState>,
+    name: String,
+    location: String,
+    capacity: i64,
+) -> Res<()> {
+    run(
+        &state,
+        Mutation::FarmUpdate(FarmUpdateArgs {
+            name,
+            location,
+            capacity,
+            at: time::now(),
+        }),
+    )
+}
+
+/// The UI holds the country list, so it sends the country's currency along.
+#[tauri::command]
+pub fn farm_country(state: State<'_, AppState>, country: String, currency: String) -> Res<()> {
+    run(
+        &state,
+        Mutation::FarmCountry(FarmCountryArgs {
+            country,
+            currency,
+            settings_id: new_id(),
+            at: time::now(),
+        }),
+    )
+}
+
+/// One section of the farm's settings; what is left out stays as it is.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FarmSettingsInput {
+    #[ts(optional)]
+    #[serde(default)]
+    pub egg_record_reminder_time: Option<String>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub feed_record_reminder_time: Option<String>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub default_egg_unit: Option<String>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub allow_egg_unit_change: Option<bool>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub default_egg_sort_mode: Option<String>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub allow_egg_sort_mode_change: Option<bool>,
+}
+
+#[tauri::command]
+pub fn farm_settings_update(state: State<'_, AppState>, input: FarmSettingsInput) -> Res<()> {
+    run(
+        &state,
+        Mutation::FarmSettings(FarmSettingsArgs {
+            settings_id: new_id(),
+            egg_record_reminder_time: input.egg_record_reminder_time,
+            feed_record_reminder_time: input.feed_record_reminder_time,
+            default_egg_unit: input.default_egg_unit,
+            allow_egg_unit_change: input.allow_egg_unit_change,
+            default_egg_sort_mode: input.default_egg_sort_mode,
+            allow_egg_sort_mode_change: input.allow_egg_sort_mode_change,
+            at: time::now(),
+        }),
+    )
+}
+
+#[tauri::command]
+pub fn sales_settings_update(
+    state: State<'_, AppState>,
+    allow_batch_override: bool,
+    allow_worker_discounts: bool,
+    default_discount_type: String,
+) -> Res<()> {
+    run(
+        &state,
+        Mutation::SalesSettings(SalesSettingsArgs {
+            settings_id: new_id(),
+            allow_batch_override,
+            allow_worker_discounts,
+            default_discount_type: DiscountType::from_setting(Some(&default_discount_type)),
+            at: time::now(),
+        }),
+    )
+}
+
+#[tauri::command]
+pub fn reorder_level_update(
+    state: State<'_, AppState>,
+    id: String,
+    reorder_level: String,
+) -> Res<()> {
+    run(
+        &state,
+        Mutation::ReorderLevel(ReorderLevelArgs {
+            id,
+            reorder_level: decimal_or_zero(&reorder_level),
+            at: time::now(),
+        }),
+    )
+}
+
+#[tauri::command]
+pub fn trash_list(state: State<'_, AppState>) -> Res<Vec<TrashItem>> {
+    with_store(&state, |store, ctx| {
+        owners_and_managers(ctx)?;
+        Ok(pl_store::admin::trash(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+/// Takes a record out of the trash. Deaths stay deleted, as on the web.
+#[tauri::command]
+pub fn trash_restore(state: State<'_, AppState>, kind: RestoreKind, id: String) -> Res<()> {
+    let at = time::now();
+    let args = RestoreArgs {
+        id: id.clone(),
+        at: at.clone(),
+    };
+    run(
+        &state,
+        match kind {
+            RestoreKind::Batches => Mutation::FlockRestore(FlockRestoreArgs { id, at }),
+            RestoreKind::EggProduction => Mutation::EggRestore(args),
+            RestoreKind::FeedingLogs => Mutation::FeedingRestore(args),
+            RestoreKind::Expenses => Mutation::ExpenseRestore(args),
+            RestoreKind::Orders => Mutation::OrderRestore(args),
+            RestoreKind::Inventory => Mutation::InventoryRestore(args),
+        },
+    )
+}
+
+/// The kinds of record that can be restored.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RestoreKind {
+    Batches,
+    EggProduction,
+    FeedingLogs,
+    Expenses,
+    Orders,
+    Inventory,
+}
+
+#[tauri::command]
+pub fn audit_data(state: State<'_, AppState>) -> Res<pl_store::admin::AuditView> {
+    with_store(&state, |store, ctx| {
+        owners_and_managers(ctx)?;
+        Ok(pl_store::admin::audit(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+#[tauri::command]
+pub fn profile_data(state: State<'_, AppState>) -> Res<pl_store::admin::ProfileView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::admin::profile(store.conn(), ctx)?)
+    })
+}
+
+#[tauri::command]
+pub fn profile_update(
+    state: State<'_, AppState>,
+    firstname: String,
+    middle_name: String,
+    surname: String,
+) -> Res<()> {
+    run(
+        &state,
+        Mutation::ProfileUpdate(ProfileUpdateArgs {
+            firstname,
+            middle_name,
+            surname,
+            at: time::now(),
+        }),
+    )
+}
+
+#[tauri::command]
+pub fn team_list(state: State<'_, AppState>) -> Res<Vec<pl_store::admin::TeamMemberView>> {
+    with_store(&state, |store, ctx| {
+        if !ctx.can(Module::Team, Action::View) {
+            return Err(CommandError::msg("Unauthorized"));
+        }
+        Ok(pl_store::admin::team(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+#[tauri::command]
+pub fn inbox_data(state: State<'_, AppState>) -> Res<pl_store::admin::InboxView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::admin::alerts(store.conn(), ctx, &time::now())?)
+    })
+}
+
+/// "Download my data": a JSON file in the Downloads folder.
+#[tauri::command]
+pub fn data_export(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<String> {
+    use tauri::Manager;
+    let failed = |e: String| {
+        tracing::error!(error = %e, "exporting the data failed");
+        CommandError::msg("Your data could not be saved to your Downloads folder.")
+    };
+    let now = time::now();
+    let data = with_store(&state, |store, ctx| {
+        Ok(pl_store::admin::export(store.conn(), ctx, &now)?)
+    })?;
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| failed(e.to_string()))?;
+    let name = format!("poultry-ledger-export-{}", time::day_key(&now));
+    let path = free_path(&dir, &name, "json");
+    std::fs::write(&path, format!("{data:#}")).map_err(|e| failed(e.to_string()))?;
+    Ok(path.display().to_string())
 }
 
 #[cfg(test)]

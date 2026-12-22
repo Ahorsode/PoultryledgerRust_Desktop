@@ -21,6 +21,10 @@ use crate::mortality::{
 };
 use crate::partner::PartnerCreateArgs;
 use crate::sale::{OrderCreateArgs, OrderStatusArgs, PaymentRecordArgs};
+use crate::settings::{
+    FarmCountryArgs, FarmSettingsArgs, FarmUpdateArgs, ProfileUpdateArgs, ReorderLevelArgs,
+    RestoreArgs, SalesSettingsArgs,
+};
 use crate::weight::WeightLogArgs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +106,28 @@ pub enum Mutation {
     OrderStatus(OrderStatusArgs),
     #[serde(rename = "payment.record")]
     PaymentRecord(PaymentRecordArgs),
+    #[serde(rename = "egg_production.restore")]
+    EggRestore(RestoreArgs),
+    #[serde(rename = "feeding.restore")]
+    FeedingRestore(RestoreArgs),
+    #[serde(rename = "expense.restore")]
+    ExpenseRestore(RestoreArgs),
+    #[serde(rename = "order.restore")]
+    OrderRestore(RestoreArgs),
+    #[serde(rename = "inventory.restore")]
+    InventoryRestore(RestoreArgs),
+    #[serde(rename = "farm.update")]
+    FarmUpdate(FarmUpdateArgs),
+    #[serde(rename = "farm.country")]
+    FarmCountry(FarmCountryArgs),
+    #[serde(rename = "farm_settings.update")]
+    FarmSettings(FarmSettingsArgs),
+    #[serde(rename = "sales_settings.update")]
+    SalesSettings(SalesSettingsArgs),
+    #[serde(rename = "inventory.reorder_level")]
+    ReorderLevel(ReorderLevelArgs),
+    #[serde(rename = "profile.update")]
+    ProfileUpdate(ProfileUpdateArgs),
 }
 
 impl Mutation {
@@ -145,6 +171,17 @@ impl Mutation {
             Mutation::OrderCreate(_) => "order.create",
             Mutation::OrderStatus(_) => "order.status",
             Mutation::PaymentRecord(_) => "payment.record",
+            Mutation::EggRestore(_) => "egg_production.restore",
+            Mutation::FeedingRestore(_) => "feeding.restore",
+            Mutation::ExpenseRestore(_) => "expense.restore",
+            Mutation::OrderRestore(_) => "order.restore",
+            Mutation::InventoryRestore(_) => "inventory.restore",
+            Mutation::FarmUpdate(_) => "farm.update",
+            Mutation::FarmCountry(_) => "farm.country",
+            Mutation::FarmSettings(_) => "farm_settings.update",
+            Mutation::SalesSettings(_) => "sales_settings.update",
+            Mutation::ReorderLevel(_) => "inventory.reorder_level",
+            Mutation::ProfileUpdate(_) => "profile.update",
         }
     }
 

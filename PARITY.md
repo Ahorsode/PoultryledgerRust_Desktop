@@ -34,16 +34,16 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/finance` | P4 | 4ef981a | done | totals, filters, outstanding balances, ledger (entries and expenses, 50 at a time), new entry with split across flocks (evenly, by birds, by hand), settle, delete with reason; flock buying-cost and health-price prompts and the health expense backfill; no narrow-screen card list, no FINANCE plan gate offline |
 | `/dashboard/analytics/compare` | P5 | 4ef981a | done | copied nearly as is; no narrow-screen chart layout |
 | `/dashboard/reports` | P5 | 4ef981a | done | batch reports (dates, contents, PDF / Word, preview, WhatsApp), farm figures for a period, trend, categories, audit trail, farm PDF (`/api/reports/pdf`, drawn with jsPDF) |
-| `/dashboard/team` | P6 | 4ef981a | todo | read offline, edit online |
-| `/dashboard/inbox`, `/inbox/team`, `/inbox/team/[memberId]` | P6 | 4ef981a | todo | queued sends |
-| `/dashboard/messages` | P6 | 4ef981a | todo | |
-| `/dashboard/notifications` | P6 | 4ef981a | todo | + local reminders |
-| `/dashboard/settings` | P6 | 4ef981a | todo | |
-| `/dashboard/settings/trash` | P6 | 4ef981a | todo | |
-| `/dashboard/settings/desktop-licenses` | P6 | 4ef981a | todo | |
-| `/dashboard/profile` | P6 | 4ef981a | todo | |
-| `/dashboard/admin/logs` | P6 | 4ef981a | todo | farm audit log (edit/delete logs + trash), OWNER/MANAGER only |
-| `/dashboard/license-upgrade` | P6 | 4ef981a | todo | payment opens in system browser |
+| `/dashboard/team` | P6 | 4ef981a | in progress | members with role, contact and paused state, read-only; inviting, roles, permissions, pausing and removing need the server |
+| `/dashboard/inbox`, `/inbox/team`, `/inbox/team/[memberId]` | P6 | 4ef981a | in progress | notifications tab done (reminders, health tasks, low feed) with links; messages, announcements, plan notices and team chat need the server |
+| `/dashboard/messages` | P6 | 4ef981a | n/a | redirects to the inbox |
+| `/dashboard/notifications` | P6 | 4ef981a | n/a | redirects to the inbox; daily reminders also show as Windows notifications |
+| `/dashboard/settings` | P6 | 4ef981a | done | farm details, country, reminders, egg logging, sales, stock levels, link to houses and the trash; not offline: plan type card, security tab, connected devices; growth target left out (cannot be saved on the web) |
+| `/dashboard/settings/trash` | P6 | 4ef981a | done | seven kinds with search and restore, deaths "Audit only"; no tab for the unused `sales` table |
+| `/dashboard/settings/desktop-licenses` | P6 | 4ef981a | todo | needs the server |
+| `/dashboard/profile` | P6 | 4ef981a | done | name, role, farm, edit name, data export; password, account deletion and legal links come with sign-in |
+| `/dashboard/admin/logs` | P6 | 4ef981a | done | edits, deletions with details, recovery; restore works from the Deletions tab too (it never does on the web) |
+| `/dashboard/license-upgrade` | P6 | 4ef981a | todo | payment opens in system browser; needs the server |
 | `/dashboard/unauthorized` | P2 | 4ef981a | done | shown in place of a page the user may not view |
 
 ## Platform

@@ -1,4 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AuditView } from "../bindings/AuditView";
+import type { InboxView } from "../bindings/InboxView";
+import type { FarmSettingsInput } from "../bindings/FarmSettingsInput";
+import type { ProfileView } from "../bindings/ProfileView";
+import type { RestoreKind } from "../bindings/RestoreKind";
+import type { SettingsView } from "../bindings/SettingsView";
+import type { TeamMemberView } from "../bindings/TeamMemberView";
+import type { TrashItem } from "../bindings/TrashItem";
 import type { BatchReportsView } from "../bindings/BatchReportsView";
 import type { DashboardView } from "../bindings/DashboardView";
 import type { EggStatsView } from "../bindings/EggStatsView";
@@ -146,4 +154,23 @@ export const api = {
   salesHistory: () => invoke<OrderView[]>("sales_history"),
   /** Both dates are `YYYY-MM-DD`, inclusive. */
   farmReport: (startDate: string, endDate: string) => invoke<FarmReportView>("farm_report", { startDate, endDate }),
+
+  settings: () => invoke<SettingsView>("settings_data"),
+  farmUpdate: (name: string, location: string, capacity: number) => invoke<void>("farm_update", { name, location, capacity }),
+  farmCountry: (country: string, currency: string) => invoke<void>("farm_country", { country, currency }),
+  /** Only the given settings change. */
+  farmSettingsUpdate: (input: FarmSettingsInput) => invoke<void>("farm_settings_update", { input }),
+  salesSettingsUpdate: (allowBatchOverride: boolean, allowWorkerDiscounts: boolean, defaultDiscountType: string) =>
+    invoke<void>("sales_settings_update", { allowBatchOverride, allowWorkerDiscounts, defaultDiscountType }),
+  reorderLevelUpdate: (id: string, reorderLevel: string) => invoke<void>("reorder_level_update", { id, reorderLevel }),
+  trashList: () => invoke<TrashItem[]>("trash_list"),
+  trashRestore: (kind: RestoreKind, id: string) => invoke<void>("trash_restore", { kind, id }),
+  audit: () => invoke<AuditView>("audit_data"),
+  profile: () => invoke<ProfileView>("profile_data"),
+  profileUpdate: (firstname: string, middleName: string, surname: string) =>
+    invoke<void>("profile_update", { firstname, middleName, surname }),
+  team: () => invoke<TeamMemberView[]>("team_list"),
+  inbox: () => invoke<InboxView>("inbox_data"),
+  /** Saves the farm's data as JSON in Downloads; returns its path. */
+  dataExport: () => invoke<string>("data_export"),
 };

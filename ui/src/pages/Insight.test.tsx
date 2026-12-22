@@ -36,6 +36,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+// Loading jsPDF is slow while every test file starts at once; do it before the clock runs.
+beforeAll(async () => {
+  await import("jspdf");
+}, 60_000);
+
 const isPdf = (bytes: Uint8Array | number[]) => String.fromCharCode(...Array.from(bytes).slice(0, 5)) === "%PDF-";
 const answer = (replies: Record<string, unknown>) =>
   invoke.mockImplementation(async (cmd: string) => {

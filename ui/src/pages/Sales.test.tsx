@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
@@ -21,6 +21,11 @@ import SalesPage, { salesFigures } from "./Sales";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const mockInvoke = vi.mocked(invoke);
+// Loading jsPDF is slow while every test file starts at once; do it before the clock runs.
+beforeAll(async () => {
+  await import("jspdf");
+}, 60_000);
+
 afterEach(() => {
   cleanup();
   mockInvoke.mockReset();

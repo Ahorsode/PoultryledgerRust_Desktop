@@ -9,8 +9,10 @@
 mod health;
 mod migrations;
 
+pub mod admin;
 pub mod analytics;
 pub mod apply;
+mod apply_admin;
 pub mod apply_finance;
 mod apply_inventory;
 mod apply_sales;
@@ -111,7 +113,7 @@ mod tests {
     #[test]
     fn opens_in_memory_with_foreign_keys() {
         let store = Store::open_in_memory().unwrap();
-        assert_eq!(store.schema_version().unwrap(), 9);
+        assert_eq!(store.schema_version().unwrap(), 10);
         let fk: i64 = store
             .conn()
             .pragma_query_value(None, "foreign_keys", |r| r.get(0))

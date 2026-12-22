@@ -3,6 +3,7 @@
 
 mod commands;
 mod logging;
+mod reminders;
 
 use std::sync::Mutex;
 
@@ -21,6 +22,7 @@ const DB_FILE: &str = "poultry-ledger.sqlite";
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app
@@ -42,6 +44,7 @@ pub fn run() {
                 profile,
                 data_dir,
             });
+            reminders::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -110,6 +113,20 @@ pub fn run() {
             commands::feed_stats,
             commands::sales_history,
             commands::farm_report,
+            commands::settings_data,
+            commands::farm_update,
+            commands::farm_country,
+            commands::farm_settings_update,
+            commands::sales_settings_update,
+            commands::reorder_level_update,
+            commands::trash_list,
+            commands::trash_restore,
+            commands::audit_data,
+            commands::profile_data,
+            commands::profile_update,
+            commands::team_list,
+            commands::inbox_data,
+            commands::data_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Poultry Ledger");
