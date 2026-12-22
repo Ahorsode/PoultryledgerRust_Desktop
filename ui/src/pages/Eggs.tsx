@@ -1,14 +1,17 @@
 // Port of poultry-pms src/app/dashboard/eggs (page.tsx, EggsView.tsx,
-// EggActions.tsx and EggProductionHistoryPanel.tsx). Not yet here: the
-// CSV / PDF downloads and "Egg analytics".
+// EggActions.tsx and EggProductionHistoryPanel.tsx). What differs:
+// downloads are saved to the Downloads folder by Rust.
 
 import { useMemo, useState } from "react";
-import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, BarChart3, Download, Pencil, Plus, Trash2 } from "lucide-react";
 import type { EggLogView } from "../bindings/EggLogView";
 import type { EggSaleView } from "../bindings/EggSaleView";
 import type { EggSettingsView } from "../bindings/EggSettingsView";
 import type { FlockView } from "../bindings/FlockView";
 import { api, errorMessage } from "../lib/commands";
+import { buildCsv } from "../lib/csv";
+import { buildTablePdf, type TablePdfOptions } from "../lib/table-pdf";
+import { formatMoneyCode } from "../lib/invoice";
 import { cn, formatCount, formatCurrency, formatDate, formatShortDate } from "../lib/format";
 import { g } from "../lib/graphite";
 import { DeleteConfirmationDialog, Dialog, QUICK_ICON, quickButtonClass } from "../components/ui";
@@ -58,6 +61,8 @@ export default function EggsPage({
   onChanged,
   onOpenFlock,
   onOpenSales,
+  onOpenAnalytics,
+  openLogOnLoad = false,
 }: {
   flocks: FlockView[];
   logs: EggLogView[];
@@ -69,10 +74,13 @@ export default function EggsPage({
   onChanged: () => void;
   onOpenFlock: (id: string) => void;
   onOpenSales: () => void;
+  onOpenAnalytics: () => void;
+  /** The dashboard's "Log eggs". */
+  openLogOnLoad?: boolean;
 }) {
   const { eggsPerCrate } = settings;
   const layerBatches = flocks.filter((b) => b.type === "POULTRY_LAYER" && b.status === "active");
-  const [logFor, setLogFor] = useState<string | null>(null);
+  const [logFor, setLogFor] = useState<string | null>(openLogOnLoad && canEdit ? "" : null);
   const { todayTotal, weekTotal } = collectionTotals(logs);
   const todayCrates = Math.floor(todayTotal / eggsPerCrate);
   const todayLoose = todayTotal % eggsPerCrate;
@@ -86,12 +94,18 @@ export default function EggsPage({
           <h1 className={g.title}>Egg production</h1>
           <p className={`mt-2 text-sm ${g.secondary}`}>Daily collection and stock for your layer flocks</p>
         </div>
-        {canEdit && (
-          <button type="button" onClick={() => setLogFor("")} className={g.buttonPrimary}>
-            <Plus className="h-4 w-4" strokeWidth={1.5} />
-            Log production
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={onOpenAnalytics} className={g.buttonSecondary}>
+            <BarChart3 className="h-4 w-4 text-fg-2" strokeWidth={1.5} />
+            Egg analytics
           </button>
-        )}
+          {canEdit && (
+            <button type="button" onClick={() => setLogFor("")} className={g.buttonPrimary}>
+              <Plus className="h-4 w-4" strokeWidth={1.5} />
+              Log production
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-4">
@@ -255,6 +269,35 @@ export function EggHistory({
     return { totalUsable, totalRemaining, totalSold };
   }, [logs]);
 
+  // Downloads exactly the rows on screen: the chosen stock filter, or the sales list.
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const shownCount = tab === "production" ? filteredLogs.length : sales.length;
+  const download = async (kind: "csv" | "pdf") => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const name = tab === "production" ? `egg-stock-${STOCK_FILTER_FILE[stockFilter]}-${today}` : `egg-sales-${today}`;
+      const file =
+        kind === "csv"
+          ? tab === "production"
+            ? productionCsv(filteredLogs, eggsPerCrate)
+            : salesCsv(sales, eggsPerCrate)
+          : await buildTablePdf(
+              tab === "production"
+                ? productionTable(filteredLogs, stockFilter, summary, eggsPerCrate)
+                : salesTable(sales, eggsPerCrate, currency),
+            );
+      const path = await api.downloadSave(`${name}.${kind}`, file);
+      toast.success(`Report downloaded: ${path}`);
+    } catch (err) {
+      toast.error(errorMessage(err) || "Could not create the file. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className={`${g.card} flex flex-col overflow-hidden`}>
       <div className={`space-y-4 border-b ${g.hairline} px-5 py-4`}>
@@ -308,28 +351,50 @@ export function EggHistory({
           ))}
         </dl>
 
-        {tab === "production" ? (
-          <div role="radiogroup" aria-label="Stock filter" className={`${g.segmented} w-fit`}>
-            {(
-              [
-                ["active", "In stock"],
-                ["sold_out", "Sold out"],
-                ["all", "All logs"],
-              ] as const
-            ).map(([value, label]) => (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {tab === "production" ? (
+            <div role="radiogroup" aria-label="Stock filter" className={`${g.segmented} w-fit`}>
+              {(
+                [
+                  ["active", "In stock"],
+                  ["sold_out", "Sold out"],
+                  ["all", "All logs"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={stockFilter === value}
+                  onClick={() => setStockFilter(value)}
+                  className={cn(g.segment, stockFilter === value ? g.segmentOn : g.segmentOff)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-1.5">
+            <span className={`mr-1 inline-flex items-center gap-1.5 text-xs ${g.secondary}`}>
+              <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              Download report
+            </span>
+            {(["csv", "pdf"] as const).map((kind) => (
               <button
-                key={value}
+                key={kind}
                 type="button"
-                role="radio"
-                aria-checked={stockFilter === value}
-                onClick={() => setStockFilter(value)}
-                className={cn(g.segment, stockFilter === value ? g.segmentOn : g.segmentOff)}
+                onClick={() => download(kind)}
+                disabled={shownCount === 0 || busy}
+                title={`Download the ${tab === "production" ? "collections" : "sales"} shown below as ${kind.toUpperCase()}`}
+                className={`${g.buttonSecondary} h-8 px-3 text-xs`}
               >
-                {label}
+                {kind.toUpperCase()}
               </button>
             ))}
           </div>
-        ) : null}
+        </div>
       </div>
 
       {tab === "sales" ? (
@@ -569,4 +634,123 @@ export function EggSalesTable({ sales, eggsPerCrate, currency }: { sales: EggSal
       </table>
     </div>
   );
+}
+
+// ---------------------------------------------------------------- downloads
+
+const STOCK_FILTER_FILE: Record<StockFilter, string> = { active: "in-stock", sold_out: "sold-out", all: "all-logs" };
+const STOCK_FILTER_LABEL: Record<StockFilter, string> = { active: "In stock", sold_out: "Sold out", all: "All logs" };
+const isoDate = (value: string) => new Date(value).toISOString().slice(0, 10);
+const batchLabel = (log: EggLogView, index: number) => log.batchName || `Livestock ${index + 1}`;
+const stockLabel = (log: EggLogView) => (log.eggsRemaining > 0 ? "In stock" : "Sold out");
+const soldPercent = (log: EggLogView) => pct(soldEggs(log), usableEggs(log));
+
+export function productionCsv(logs: EggLogView[], eggsPerCrate: number) {
+  return buildCsv(
+    ["Date", "Batch", "Status", "Sorted", "Small", "Medium", "Large", "Collected (eggs)", "Unusable (eggs)", "Usable (eggs)", "Sold (eggs)", "Remaining (eggs)", "Remaining", "Sold share (%)"],
+    logs.map((log, i) => [
+      isoDate(log.logDate),
+      batchLabel(log, i),
+      stockLabel(log),
+      log.isSorted ? "Yes" : "No",
+      log.isSorted ? log.smallCount : "",
+      log.isSorted ? log.mediumCount : "",
+      log.isSorted ? log.largeCount : "",
+      log.eggsCollected,
+      log.unusableCount,
+      usableEggs(log),
+      soldEggs(log),
+      log.eggsRemaining,
+      formatCratesAndEggs(log.eggsRemaining, eggsPerCrate),
+      soldPercent(log),
+    ]),
+  );
+}
+
+export function salesCsv(sales: EggSaleView[], eggsPerCrate: number) {
+  return buildCsv(
+    ["Date", "Customer", "Product", "Paid quantity (eggs)", "Quantity", "Giveaway (crates)", "Unit price", "Total"],
+    sales.map((row) => [
+      isoDate(row.orderDate),
+      row.customerName || "Walk-in customer",
+      row.product,
+      paidEggs(row),
+      formatCratesAndEggs(paidEggs(row), eggsPerCrate),
+      giveawayCrates(row, eggsPerCrate),
+      Number(row.unitPrice),
+      Number(row.totalPrice),
+    ]),
+  );
+}
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+function productionTable(
+  logs: EggLogView[],
+  filter: StockFilter,
+  summary: { totalUsable: number; totalRemaining: number; totalSold: number },
+  eggsPerCrate: number,
+): TablePdfOptions {
+  const share = (n: number) => `${formatCratesAndEggs(n, eggsPerCrate)} (${pct(n, summary.totalUsable)}% of usable)`;
+  return {
+    title: "Egg stock and history",
+    subtitle: `${STOCK_FILTER_LABEL[filter]} · ${count(logs.length, "collection")}`,
+    summary: [
+      `In stock: ${share(summary.totalRemaining)}`,
+      `Sold: ${share(summary.totalSold)}`,
+      `Usable logged: ${formatCratesAndEggs(summary.totalUsable, eggsPerCrate)}`,
+    ],
+    columns: [
+      { label: "Date", weight: 1 },
+      { label: "Batch", weight: 1.4 },
+      { label: "Status", weight: 0.9 },
+      { label: "Sizes (S / M / L)", weight: 1.2 },
+      { label: "Collected", weight: 1.3, align: "right" },
+      { label: "Unusable", weight: 0.8, align: "right" },
+      { label: "Sold", weight: 1.3, align: "right" },
+      { label: "Remaining", weight: 1.3, align: "right" },
+      { label: "Sold %", weight: 0.7, align: "right" },
+    ],
+    rows: logs.map((log, i) => [
+      formatDate(log.logDate),
+      batchLabel(log, i),
+      stockLabel(log),
+      log.isSorted ? `${log.smallCount} / ${log.mediumCount} / ${log.largeCount}` : "Not sorted",
+      formatCratesAndEggs(log.eggsCollected, eggsPerCrate),
+      log.unusableCount,
+      formatCratesAndEggs(soldEggs(log), eggsPerCrate),
+      formatCratesAndEggs(log.eggsRemaining, eggsPerCrate),
+      `${soldPercent(log)}%`,
+    ]),
+  };
+}
+
+function salesTable(sales: EggSaleView[], eggsPerCrate: number, currency: string): TablePdfOptions {
+  const money = (v: string | number) => formatMoneyCode(Number(v), currency);
+  return {
+    title: "Egg sales",
+    subtitle: count(sales.length, "sale"),
+    summary: [`Total: ${money(sales.reduce((sum, row) => sum + Number(row.totalPrice), 0))}`],
+    columns: [
+      { label: "Date", weight: 1 },
+      { label: "Customer", weight: 1.5 },
+      { label: "Product", weight: 1.8 },
+      { label: "Quantity", weight: 1.3, align: "right" },
+      { label: "Giveaway", weight: 0.9, align: "right" },
+      { label: "Unit price", weight: 1.1, align: "right" },
+      { label: "Total", weight: 1.2, align: "right" },
+    ],
+    rows: sales.map((row) => {
+      const free = giveawayCrates(row, eggsPerCrate);
+      return [
+        formatDate(row.orderDate),
+        row.customerName || "Walk-in customer",
+        row.product,
+        formatCratesAndEggs(paidEggs(row), eggsPerCrate),
+        free > 0 ? count(free, "crate") : "-",
+        money(row.unitPrice),
+        money(row.totalPrice),
+      ];
+    }),
+  };
 }

@@ -22,6 +22,7 @@ pub mod money;
 pub mod mortality;
 pub mod mutation;
 pub mod partner;
+pub mod performance;
 pub mod role;
 pub mod sale;
 pub mod time;

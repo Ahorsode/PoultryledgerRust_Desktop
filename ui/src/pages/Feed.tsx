@@ -2,7 +2,7 @@
 // FeedFormulationForm.tsx, FeedingHistoryPanel.tsx, FeedActions.tsx).
 
 import { useMemo, useState } from "react";
-import { Beaker, Database, Edit2, Package, Plus, Trash2, Utensils, X } from "lucide-react";
+import { BarChart3, Beaker, Database, Edit2, Package, Plus, Trash2, Utensils, X } from "lucide-react";
 import type { FeedData } from "../bindings/FeedData";
 import type { FeedingLogView } from "../bindings/FeedingLogView";
 import type { FlockView } from "../bindings/FlockView";
@@ -60,6 +60,8 @@ export default function FeedPage({
   canEdit,
   onChanged,
   onOpenInventory,
+  onOpenAnalytics,
+  openLogOnLoad = false,
 }: {
   data: FeedData;
   flocks: FlockView[];
@@ -67,12 +69,15 @@ export default function FeedPage({
   onChanged: () => void;
   /** "Add feed stock": the web goes to /dashboard/inventory. */
   onOpenInventory: () => void;
+  onOpenAnalytics: () => void;
+  /** The dashboard's "Log feed". */
+  openLogOnLoad?: boolean;
 }) {
   const { formulations, efficiency, logs } = data;
   const batches = flocks.filter((b) => b.status === "active");
   const feedInventory = data.stock.filter((i) => i.isFeed);
   const [showForm, setShowForm] = useState(false);
-  const [showLogForm, setShowLogForm] = useState(false);
+  const [showLogForm, setShowLogForm] = useState(openLogOnLoad && canEdit);
   const [selectedFormulation, setSelectedFormulation] = useState<string | undefined>(undefined);
 
   const closeLog = () => {
@@ -87,8 +92,13 @@ export default function FeedPage({
           <h1 className="text-3xl font-semibold leading-tight text-fg">Feed</h1>
           <p className="mt-2 text-sm text-fg-2">Feed formulations, stock and daily feeding</p>
         </div>
-        {canEdit && (
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={onOpenAnalytics}>
+            <BarChart3 className="h-4 w-4 text-fg-2" strokeWidth={1.5} />
+            Feed analytics
+          </Button>
+          {canEdit && (
+          <>
             <Button
               onClick={() => {
                 setSelectedFormulation(undefined);
@@ -103,8 +113,9 @@ export default function FeedPage({
               {showForm ? <Package className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
               {showForm ? "View formulations" : "Create formulation"}
             </Button>
-          </div>
-        )}
+          </>
+          )}
+        </div>
       </header>
 
       <Dialog isOpen={showLogForm} onOpenChange={(open) => !open && closeLog()} title="Log feeding">

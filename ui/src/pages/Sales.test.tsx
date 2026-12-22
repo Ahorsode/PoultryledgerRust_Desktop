@@ -88,7 +88,7 @@ function show(over: Partial<SalesPageView> = {}, props: { sellFlockId?: string; 
   mockInvoke.mockImplementation(async (cmd: string) => {
     if (cmd === "sales_data") return { ...page, ...over };
     if (cmd === "partner_create") return { id: "c9" };
-    if (cmd === "invoice_save") return "C:\\Downloads\\invoice.pdf";
+    if (cmd === "download_save") return "C:\\Downloads\\invoice.pdf";
     return { id: "new" };
   });
   const onChanged = vi.fn();
@@ -102,6 +102,7 @@ function show(over: Partial<SalesPageView> = {}, props: { sellFlockId?: string; 
         sellFlockId={props.sellFlockId}
         onChanged={onChanged}
         onOpenCustomers={onOpenCustomers}
+        onOpenAnalytics={vi.fn()}
       />
     </ToastProvider>,
   );
@@ -177,7 +178,7 @@ describe("sales page", () => {
     show();
     await userEvent.click((await screen.findAllByRole("button", { name: "Download and share to WhatsApp web" }))[0]);
     await waitFor(() => expect(sent("whatsapp_open")).toHaveLength(1), { timeout: 5000 });
-    const saved = sent("invoice_save")[0] as { fileName: string; data: number[] };
+    const saved = sent("download_save")[0] as { fileName: string; data: number[] };
     expect(saved.fileName).toBe("HL-2026-ABCDEF_Ama_Owusu.pdf");
     expect(String.fromCharCode(...saved.data.slice(0, 5))).toBe("%PDF-");
     expect((sent("whatsapp_open")[0] as { url: string }).url).toMatch(/^https:\/\/web\.whatsapp\.com\/send\?phone=233241234567&text=/);

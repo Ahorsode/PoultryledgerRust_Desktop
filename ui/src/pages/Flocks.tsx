@@ -2,7 +2,7 @@
 // FlockActions, flock-ui).
 
 import { useMemo, useState } from "react";
-import { Bird, Pencil, Plus, ShoppingCart, Skull, Trash2 } from "lucide-react";
+import { BarChart3, Bird, Pencil, Plus, ShoppingCart, Skull, Trash2 } from "lucide-react";
 import type { FlockView } from "../bindings/FlockView";
 import type { HouseView } from "../bindings/HouseView";
 import type { IsolationRoomView } from "../bindings/IsolationRoomView";
@@ -202,6 +202,8 @@ export default function FlocksPage({
   onChanged,
   onOpen,
   onSell,
+  onOpenReports,
+  openAddOnLoad = false,
 }: {
   flocks: FlockView[];
   houses: HouseView[];
@@ -216,10 +218,13 @@ export default function FlocksPage({
   onOpen: (id: string) => void;
   /** Opens Sales with the form on this flock. */
   onSell: (id: string) => void;
+  onOpenReports: () => void;
+  /** The dashboard's "Register unit". */
+  openAddOnLoad?: boolean;
 }) {
   const [speciesFilter, setSpeciesFilter] = useState<SpeciesFilter>("ALL");
   const [lifecycleFilter, setLifecycleFilter] = useState<LifecycleFilter>("ACTIVE");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(openAddOnLoad && canEdit);
   const [costing, setCosting] = useState<NewFlock | null>(null);
   const [addingHouse, setAddingHouse] = useState(false);
   const [formKey, setFormKey] = useState(0);
@@ -308,12 +313,18 @@ export default function FlocksPage({
           <h1 className="text-[32px] font-semibold leading-tight text-fg">Livestock</h1>
           <p className="mt-1 text-sm text-fg-2">Every batch and herd on the farm, from arrival to sale</p>
         </div>
-        {canEdit && (
-          <Button variant="primary" onClick={() => { setFormKey((k) => k + 1); setAdding(true); }}>
-            <Plus className="h-4 w-4" strokeWidth={1.5} />
-            Add unit
+        <div className="flex items-center gap-2">
+          <Button onClick={onOpenReports}>
+            <BarChart3 className="h-4 w-4 text-fg-2" strokeWidth={1.5} />
+            Batch reports
           </Button>
-        )}
+          {canEdit && (
+            <Button variant="primary" onClick={() => { setFormKey((k) => k + 1); setAdding(true); }}>
+              <Plus className="h-4 w-4" strokeWidth={1.5} />
+              Add unit
+            </Button>
+          )}
+        </div>
       </header>
 
       <div className="space-y-4">

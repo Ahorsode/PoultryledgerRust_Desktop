@@ -1,5 +1,8 @@
-//! Loads what `getFlockDeepDive` reads to work out a flock's money, and runs
-//! the web's rules over it ([`pl_domain::batch_finance`]).
+//! Loads what `getFlockDeepDive` and `getBatchPerformanceReports` read to work
+//! out a flock's money, and runs the web's rules over it
+//! ([`pl_domain::batch_finance`]).
+
+use std::collections::HashMap;
 
 use pl_domain::batch_consumption::{
     ConsumptionContext, FeedingRow, FormulationRow, HealthUseRow, IngredientRow, StockRow,
@@ -25,20 +28,13 @@ pub struct AllocationFlockView {
     pub current_count: i64,
 }
 
-pub(crate) struct FlockMoney {
-    pub finance: BatchFinance,
-    /// Its sales, newest first.
-    pub revenue: Vec<RevenueItem>,
-    pub active: Vec<AllocationFlockView>,
-}
-
 /// A decimal column as a number; empty or unreadable is 0, as `Number(x || 0)`.
-fn num(r: &Row<'_>, i: usize) -> rusqlite::Result<f64> {
+pub(crate) fn num(r: &Row<'_>, i: usize) -> rusqlite::Result<f64> {
     let text: Option<String> = r.get(i)?;
     Ok(text.and_then(|t| t.trim().parse().ok()).unwrap_or(0.0))
 }
 
-fn rows<T>(
+pub(crate) fn rows<T>(
     conn: &Connection,
     sql: &str,
     params: impl Params,
@@ -197,10 +193,9 @@ fn active_flocks(conn: &Connection, farm_id: &str) -> Result<Vec<AllocationFlock
 fn revenue(
     conn: &Connection,
     farm_id: &str,
-    batch_id: &str,
     batches: &[HeadcountBatch],
     now: &str,
-) -> Result<Vec<RevenueItem>> {
+) -> Result<HashMap<String, Vec<RevenueItem>>> {
     let items = rows(
         conn,
         r#"SELECT i.id, i.description, i.quantity, i."unitPrice", i."totalPrice", i."livestockId",
@@ -261,74 +256,92 @@ fn revenue(
             })
         },
     )?;
-    Ok(
-        farm_revenue_by_batch(&items, &shares, &ledger, batches, now)
-            .remove(batch_id)
-            .unwrap_or_default(),
-    )
+    Ok(farm_revenue_by_batch(
+        &items, &shares, &ledger, batches, now,
+    ))
 }
 
-pub(crate) fn flock_money(
-    conn: &Connection,
-    farm_id: &str,
-    batch_id: &str,
-    arrival_date: &str,
-    initial: &InitialCosts,
-    now: &str,
-) -> Result<FlockMoney> {
-    let direct = rows(
-        conn,
-        r#"SELECT id, amount, category, description, expense_date FROM expenses
-           WHERE batch_id = ?1 AND "farmId" = ?2 AND is_deleted = 0"#,
-        params![batch_id, farm_id],
-        expense,
-    )?;
-    let allocated = rows(
-        conn,
-        "SELECT a.id, a.allocated_amount, e.category, e.description, e.expense_date, a.allocation_percentage
-         FROM expense_allocations a JOIN expenses e ON e.id = a.expense_id
-         WHERE a.batch_id = ?1 AND a.farm_id = ?2 AND e.is_deleted = 0",
-        params![batch_id, farm_id],
-        |r| {
-            Ok(AllocatedExpenseRow {
-                expense: expense(r)?,
-                percentage: r
-                    .get::<_, Option<String>>(5)?
-                    .and_then(|p| p.trim().parse().ok()),
+/// What every flock's figures need, read once for the whole farm.
+pub(crate) struct FarmMoney {
+    general: Vec<ExpenseRow>,
+    pub active: Vec<AllocationFlockView>,
+    batches: Vec<HeadcountBatch>,
+    revenue: HashMap<String, Vec<RevenueItem>>,
+    consumption: ConsumptionContext,
+}
+
+impl FarmMoney {
+    pub fn load(conn: &Connection, farm_id: &str, now: &str) -> Result<Self> {
+        let general = rows(
+            conn,
+            r#"SELECT id, amount, category, description, expense_date FROM expenses e
+               WHERE "farmId" = ?1 AND is_deleted = 0 AND batch_id IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM expense_allocations a WHERE a.expense_id = e.id)"#,
+            [farm_id],
+            expense,
+        )?;
+        let active = active_flocks(conn, farm_id)?;
+        let batches: Vec<HeadcountBatch> = active
+            .iter()
+            .map(|b| HeadcountBatch {
+                id: b.id.clone(),
+                current_count: b.current_count,
             })
-        },
-    )?;
-    let general = rows(
-        conn,
-        r#"SELECT id, amount, category, description, expense_date FROM expenses e
-           WHERE "farmId" = ?1 AND is_deleted = 0 AND batch_id IS NULL
-             AND NOT EXISTS (SELECT 1 FROM expense_allocations a WHERE a.expense_id = e.id)"#,
-        [farm_id],
-        expense,
-    )?;
-    let active = active_flocks(conn, farm_id)?;
-    let batches: Vec<HeadcountBatch> = active
-        .iter()
-        .map(|b| HeadcountBatch {
-            id: b.id.clone(),
-            current_count: b.current_count,
+            .collect();
+        Ok(Self {
+            general,
+            active,
+            revenue: revenue(conn, farm_id, &batches, now)?,
+            batches,
+            consumption: consumption(conn, farm_id)?,
         })
-        .collect();
-    let revenue = revenue(conn, farm_id, batch_id, &batches, now)?;
-    let finance = compute_batch_finance(&BatchFinanceInput {
-        batch_id,
-        arrival_date,
-        initial,
-        direct: &direct,
-        allocated: &allocated,
-        general: &general,
-        revenue: &revenue,
-        batches: &batches,
-        consumption: &consumption(conn, farm_id)?,
-    });
-    Ok(FlockMoney {
-        finance,
-        revenue,
-        active,
-    })
+    }
+
+    /// The flock's sales, newest first.
+    pub fn sales(&self, batch_id: &str) -> &[RevenueItem] {
+        self.revenue.get(batch_id).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn flock(
+        &self,
+        conn: &Connection,
+        farm_id: &str,
+        batch_id: &str,
+        arrival_date: &str,
+        initial: &InitialCosts,
+    ) -> Result<BatchFinance> {
+        let direct = rows(
+            conn,
+            r#"SELECT id, amount, category, description, expense_date FROM expenses
+               WHERE batch_id = ?1 AND "farmId" = ?2 AND is_deleted = 0"#,
+            params![batch_id, farm_id],
+            expense,
+        )?;
+        let allocated = rows(
+            conn,
+            "SELECT a.id, a.allocated_amount, e.category, e.description, e.expense_date, a.allocation_percentage
+             FROM expense_allocations a JOIN expenses e ON e.id = a.expense_id
+             WHERE a.batch_id = ?1 AND a.farm_id = ?2 AND e.is_deleted = 0",
+            params![batch_id, farm_id],
+            |r| {
+                Ok(AllocatedExpenseRow {
+                    expense: expense(r)?,
+                    percentage: r
+                        .get::<_, Option<String>>(5)?
+                        .and_then(|p| p.trim().parse().ok()),
+                })
+            },
+        )?;
+        Ok(compute_batch_finance(&BatchFinanceInput {
+            batch_id,
+            arrival_date,
+            initial,
+            direct: &direct,
+            allocated: &allocated,
+            general: &self.general,
+            revenue: self.sales(batch_id),
+            batches: &self.batches,
+            consumption: &self.consumption,
+        }))
+    }
 }

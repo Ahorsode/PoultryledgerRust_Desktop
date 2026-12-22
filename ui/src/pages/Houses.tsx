@@ -12,13 +12,16 @@ export default function HousesPage({
   houses,
   canEdit,
   onChanged,
+  openAddOnLoad = false,
 }: {
   houses: HouseView[];
   canEdit: boolean;
   onChanged: () => void;
+  /** The dashboard's "Add house". */
+  openAddOnLoad?: boolean;
 }) {
   const toast = useToast();
-  const [isAdding, setIsAdding] = useState(false);
+  const [isAdding, setIsAdding] = useState(openAddOnLoad && canEdit);
   const [editingHouse, setEditingHouse] = useState<HouseView | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingHouseId, setDeletingHouseId] = useState<string | null>(null);

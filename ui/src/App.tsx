@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Banknote, Bird, CloudOff, Egg, HeartPulse, Home, LayoutDashboard, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
+import { Activity, Banknote, BarChart3, Bird, CloudOff, Egg, FileText, HeartPulse, Home, LayoutDashboard, LayoutGrid, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggSaleView } from "./bindings/EggSaleView";
 import type { EggLogView } from "./bindings/EggLogView";
@@ -20,6 +20,10 @@ import { api, errorMessage } from "./lib/commands";
 import { farmCurrency } from "./lib/countries";
 import { cn } from "./lib/format";
 import { ToastProvider } from "./components/toast";
+import DashboardPage from "./pages/Dashboard";
+import ComparePage from "./pages/Compare";
+import ReportsPage from "./pages/Reports";
+import { EggAnalyticsPage, FeedAnalyticsPage, FlockPerformancePage, SalesAnalyticsPage } from "./pages/Analytics";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
 import FlockDetailPage from "./pages/FlockDetail";
@@ -35,7 +39,16 @@ import SalesPage from "./pages/Sales";
 import InventoryPage from "./pages/Inventory";
 import InventoryUsagePage from "./pages/InventoryUsage";
 
-type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "sales" | "customers" | "suppliers" | "finance" | "inventory";
+type Page =
+  | "dashboard"
+  | "compare"
+  | "reports"
+  // Pages under another one: the sidebar marks their parent.
+  | "flock-reports"
+  | "egg-analytics"
+  | "feed-analytics"
+  | "sales-analytics"
+  | "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "sales" | "customers" | "suppliers" | "finance" | "inventory";
 
 type NavItem = {
   page: Page;
@@ -49,12 +62,29 @@ type NavItem = {
 
 const WORKERS = ["OWNER", "MANAGER", "WORKER"];
 
+const PARENT: Partial<Record<Page, Page>> = {
+  "flock-reports": "flocks",
+  "egg-analytics": "eggs",
+  "feed-analytics": "feed",
+  "sales-analytics": "sales",
+};
+
+/** `DASHBOARD_NAV_ITEM`: ahead of the groups. */
+const DASHBOARD: NavItem = {
+  page: "dashboard",
+  label: "Dashboard",
+  Icon: LayoutGrid,
+  roles: ["OWNER", "MANAGER", "WORKER", "ACCOUNTANT", "FINANCE_OFFICER"],
+  canView: () => true,
+};
+
 /** The web sidebar's groups and items, in its order (app-navigation.ts); the rest come with later phases. */
 const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
   {
     name: "Farm",
     items: [
       { page: "flocks", label: "Livestock", Icon: Bird, roles: WORKERS, canView: (s) => s.canViewFlocks },
+      { page: "compare", label: "Analytics", Icon: BarChart3, roles: ["OWNER", "MANAGER"], canView: (s) => s.canViewFlocks },
       { page: "houses", label: "Houses", Icon: Home, roles: ["OWNER", "MANAGER"], canView: (s) => s.canViewHouses },
       { page: "eggs", label: "Eggs", Icon: Egg, roles: WORKERS, canView: (s) => s.canViewEggs },
       { page: "feed", label: "Feeding", Icon: Wheat, roles: WORKERS, canView: (s) => s.canViewFeeding },
@@ -89,6 +119,13 @@ const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
         canView: (s) => s.canViewFinance,
       },
       {
+        page: "reports",
+        label: "Reports",
+        Icon: FileText,
+        roles: ["OWNER", "MANAGER", "ACCOUNTANT", "FINANCE_OFFICER"],
+        canView: (s) => s.canViewFinance,
+      },
+      {
         page: "inventory",
         label: "Inventory",
         Icon: LayoutDashboard,
@@ -98,7 +135,7 @@ const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
     ],
   },
 ];
-const NAV = NAV_GROUPS.flatMap((g) => g.items);
+const NAV = [DASHBOARD, ...NAV_GROUPS.flatMap((g) => g.items)];
 
 type Data = {
   info: AppInfo;
@@ -153,7 +190,7 @@ function NavItem({ active, onClick, icon, label }: { active: boolean; onClick: (
 export default function App() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [page, setPage] = useState<Page>("flocks");
+  const [page, setPage] = useState<Page>("dashboard");
   /** The open unit's Manage page (`/dashboard/flocks/[id]`), under Livestock. */
   const [flockId, setFlockId] = useState<string | null>(null);
   /** The open customer's or supplier's statement. */
@@ -161,6 +198,8 @@ export default function App() {
   const [stockItemId, setStockItemId] = useState<string | null>(null);
   /** The flock a "Quick sell" starts on (`/dashboard/sales?sellBatchId=`). */
   const [sellFlockId, setSellFlockId] = useState<string | null>(null);
+  /** The page opens with its form showing (the web's `?quick=`). */
+  const [quick, setQuick] = useState(false);
   const closeStatement = useCallback(() => setPartnerId(null), []);
 
   const load = useCallback(async () => {
@@ -228,6 +267,18 @@ export default function App() {
   const { session, sync } = data;
   const currency = farmCurrency(session.farmCountry, session.settingsCurrency);
   const pending = sync.outbox.pending;
+  /** Opens a page from its start, as following a link does on the web. */
+  const go = (target: Page, options: { flock?: string; sell?: string; quick?: boolean } = {}) => {
+    setPage(target);
+    setFlockId(options.flock ?? null);
+    setSellFlockId(options.sell ?? null);
+    setQuick(options.quick ?? false);
+    setPartnerId(null);
+    setStockItemId(null);
+  };
+  const goHome = () => go("dashboard");
+  const openFlock = (id: string) => go("flocks", { flock: id });
+  const section = PARENT[page] ?? page;
 
   return (
     <ToastProvider>
@@ -238,6 +289,16 @@ export default function App() {
             <p className="mt-0.5 truncate text-sm text-fg-3">{session.farmName}</p>
           </div>
           <nav className="flex-1 space-y-1 p-3">
+            {DASHBOARD.roles.includes(session.role) ? (
+              <div className="pb-2">
+                <NavItem
+                  active={page === "dashboard"}
+                  onClick={goHome}
+                  icon={<DASHBOARD.Icon className="h-4 w-4" strokeWidth={1.5} />}
+                  label={DASHBOARD.label}
+                />
+              </div>
+            ) : null}
             {NAV_GROUPS.map((group) => {
               const items = group.items.filter((item) => item.roles.includes(session.role));
               if (items.length === 0) return null;
@@ -247,14 +308,8 @@ export default function App() {
                   {items.map(({ page: target, label, Icon }) => (
                     <NavItem
                       key={target}
-                      active={page === target}
-                      onClick={() => {
-                        setPage(target);
-                        setFlockId(null);
-                        setPartnerId(null);
-                        setStockItemId(null);
-                        setSellFlockId(null);
-                      }}
+                      active={section === target}
+                      onClick={() => go(target)}
                       icon={<Icon className="h-4 w-4" strokeWidth={1.5} />}
                       label={label}
                     />
@@ -283,10 +338,38 @@ export default function App() {
             </div>
           ) : null}
           <main className="custom-scrollbar flex-1 overflow-y-auto">
-            {!NAV.find((n) => n.page === page)?.canView(session) ? (
+            {!NAV.find((n) => n.page === section)?.canView(session) ? (
               <Unauthorized />
+            ) : page === "dashboard" ? (
+              <DashboardPage
+                session={session}
+                currency={currency}
+                eggsPerCrate={data.eggSettings.eggsPerCrate}
+                version={data}
+                onRegister={() => go("flocks", { quick: true })}
+                onOpenFlock={openFlock}
+                onOpenInventory={() => go("inventory")}
+                onQuick={(target) => go(target, { quick: true })}
+              />
+            ) : page === "compare" ? (
+              <ComparePage currency={currency} onHome={goHome} />
+            ) : page === "reports" ? (
+              <ReportsPage
+                flocks={data.flocks}
+                eggsPerCrate={data.eggSettings.eggsPerCrate}
+                currency={currency}
+                onOpenFlock={openFlock}
+              />
+            ) : page === "flock-reports" ? (
+              <FlockPerformancePage currency={currency} onHome={goHome} onBack={() => go("flocks")} />
+            ) : page === "egg-analytics" ? (
+              <EggAnalyticsPage eggsPerCrate={data.eggSettings.eggsPerCrate} onHome={goHome} onBack={() => go("eggs")} />
+            ) : page === "feed-analytics" ? (
+              <FeedAnalyticsPage onHome={goHome} onBack={() => go("feed")} />
+            ) : page === "sales-analytics" ? (
+              <SalesAnalyticsPage currency={currency} onHome={goHome} onBack={() => go("sales")} />
             ) : page === "houses" ? (
-              <HousesPage houses={data.houses} canEdit={session.canEditHouses} onChanged={load} />
+              <HousesPage houses={data.houses} canEdit={session.canEditHouses} onChanged={load} openAddOnLoad={quick} />
             ) : page === "flocks" && flockId ? (
               <FlockDetailPage
                 key={flockId}
@@ -294,6 +377,7 @@ export default function App() {
                 eggsPerCrate={data.eggSettings.eggsPerCrate}
                 currency={currency}
                 canEditHealth={session.canEditHealth}
+                onHome={goHome}
                 onBack={() => setFlockId(null)}
                 onChanged={load}
               />
@@ -309,10 +393,9 @@ export default function App() {
                 currency={currency}
                 onChanged={load}
                 onOpen={setFlockId}
-                onSell={(id) => {
-                  setSellFlockId(id);
-                  setPage("sales");
-                }}
+                onSell={(id) => go("sales", { sell: id })}
+                onOpenReports={() => go("flock-reports")}
+                openAddOnLoad={quick}
               />
             ) : page === "eggs" ? (
               <EggsPage
@@ -320,11 +403,10 @@ export default function App() {
                 logs={data.eggs}
                 sales={data.eggSales}
                 currency={currency}
-                onOpenFlock={(id) => {
-                  setFlockId(id);
-                  setPage("flocks");
-                }}
-                onOpenSales={() => setPage("sales")}
+                onOpenFlock={openFlock}
+                onOpenSales={() => go("sales")}
+                onOpenAnalytics={() => go("egg-analytics")}
+                openLogOnLoad={quick}
                 settings={data.eggSettings}
                 canEdit={session.canEditEggs}
                 onChanged={load}
@@ -335,7 +417,9 @@ export default function App() {
                 flocks={data.flocks}
                 canEdit={session.canEditFeeding}
                 onChanged={load}
-                onOpenInventory={() => setPage("inventory")}
+                onOpenInventory={() => go("inventory")}
+                onOpenAnalytics={() => go("feed-analytics")}
+                openLogOnLoad={quick}
               />
             ) : (page === "customers" || page === "suppliers") && partnerId ? (
               <PartnerStatementPage
@@ -354,6 +438,7 @@ export default function App() {
                 canEdit={session.canEditCustomers}
                 onChanged={load}
                 onOpenStatement={setPartnerId}
+                onHome={goHome}
               />
             ) : page === "inventory" && stockItemId ? (
               <InventoryUsagePage
@@ -361,11 +446,7 @@ export default function App() {
                 id={stockItemId}
                 currency={currency}
                 onBack={() => setStockItemId(null)}
-                onOpenFlock={(id) => {
-                  setStockItemId(null);
-                  setPage("flocks");
-                  setFlockId(id);
-                }}
+                onOpenFlock={openFlock}
               />
             ) : page === "inventory" ? (
               <InventoryPage
@@ -374,6 +455,7 @@ export default function App() {
                 eggsPerCrate={data.eggSettings.eggsPerCrate}
                 onChanged={load}
                 onOpenItem={setStockItemId}
+                openAddOnLoad={quick}
               />
             ) : page === "sales" ? (
               <SalesPage
@@ -382,8 +464,10 @@ export default function App() {
                 canViewCustomers={session.canViewCustomers}
                 currency={currency}
                 sellFlockId={sellFlockId}
+                openSellOnLoad={quick}
                 onChanged={load}
-                onOpenCustomers={() => setPage("customers")}
+                onOpenCustomers={() => go("customers")}
+                onOpenAnalytics={() => go("sales-analytics")}
               />
             ) : page === "finance" ? (
               <FinancePage data={data.finance} currency={currency} canEdit={session.canEditFinance} onChanged={load} />
@@ -397,11 +481,7 @@ export default function App() {
                 reasons={data.reasons}
                 canEdit={session.canEditMortality}
                 onChanged={load}
-                onOpenFlock={(id) => {
-                  setPartnerId(null);
-                  setPage("flocks");
-                  setFlockId(id);
-                }}
+                onOpenFlock={openFlock}
               />
             ) : (
               <QuarantinePage

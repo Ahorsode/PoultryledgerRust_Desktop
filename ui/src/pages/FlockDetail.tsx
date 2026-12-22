@@ -1,10 +1,9 @@
 // Port of poultry-pms src/app/dashboard/flocks/[id] (page.tsx,
 // FlockDetailClient.tsx and FlockLogsHistory.tsx): one unit's Manage page.
-// The PDF report comes with the reports phase.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ElementType, ReactNode } from "react";
-import { Activity, Banknote, ChevronRight, Egg, History, Home, Pill, Scale, ShoppingCart, Skull, Wheat } from "lucide-react";
+import { Activity, Banknote, Egg, History, Pill, Scale, ShoppingCart, Skull, Wheat } from "lucide-react";
 import type { ExpenseLine } from "../bindings/ExpenseLine";
 import type { FlockDetailView } from "../bindings/FlockDetailView";
 import type { FlockLogs } from "../bindings/FlockLogs";
@@ -16,6 +15,9 @@ import { cn, formatCount, formatCurrency, formatShortDate } from "../lib/format"
 import { Dialog } from "../components/ui";
 import { EggTrendPanel, FinanceTrendPanel, MortalityTrendPanel, SalesTrendPanel } from "./FlockCharts";
 import { FlockHealthSchedule } from "./FlockHealthSchedule";
+import { ReportMaker } from "./ReportMaker";
+import { buildBatchLogEntries, type BatchLogEntry, type LogEntryType } from "../lib/batch-log";
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { FlockQuickLog } from "./FlockQuickLog";
 import { HeadCount, Panel, PanelHeader, WorkerStamp, flockButtonClass, segmentClass, tone } from "./flock-ui";
 
@@ -24,6 +26,7 @@ export default function FlockDetailPage({
   eggsPerCrate = 30,
   currency,
   canEditHealth,
+  onHome,
   onBack,
   onChanged,
 }: {
@@ -31,6 +34,8 @@ export default function FlockDetailPage({
   eggsPerCrate?: number;
   currency: string;
   canEditHealth: boolean;
+  /** The breadcrumb's house: the dashboard. */
+  onHome: () => void;
   /** Back to the Livestock list (the breadcrumb). */
   onBack: () => void;
   /** Something was saved: the rest of the app reloads too. */
@@ -69,7 +74,7 @@ export default function FlockDetailPage({
     // The web's notFound().
     return (
       <div className="mx-auto max-w-7xl px-4 py-8">
-        <Breadcrumbs onHome={onBack} items={[{ label: "Livestock", onClick: onBack }, { label: "Unit details" }]} />
+        <Breadcrumbs onHome={onHome} items={[{ label: "Livestock", onClick: onBack }, { label: "Unit details" }]} />
         <p className="text-sm text-fg-2">This unit could not be found.</p>
       </div>
     );
@@ -78,7 +83,7 @@ export default function FlockDetailPage({
   const { batch } = data;
   return (
     <div className="mx-auto max-w-7xl px-4 py-8">
-      <Breadcrumbs onHome={onBack} items={[{ label: "Livestock", onClick: onBack }, { label: batch.batchName || "Unit details" }]} />
+      <Breadcrumbs onHome={onHome} items={[{ label: "Livestock", onClick: onBack }, { label: batch.batchName || "Unit details" }]} />
 
       <header className="mb-6 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
@@ -96,36 +101,12 @@ export default function FlockDetailPage({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <FlockLogsHistory batchName={batch.batchName} logs={data.logs} expenses={data.finance?.expenseBreakdown ?? null} currency={currency} />
+          <ReportMaker flocks={[batch]} presetId={batch.id} preloaded={data} currency={currency} />
         </div>
       </header>
 
       <FlockDetailBody data={data} eggsPerCrate={eggsPerCrate} currency={currency} canEditHealth={canEditHealth} onChanged={changed} />
     </div>
-  );
-}
-
-/** `Breadcrumbs`: the home icon, then each step. */
-function Breadcrumbs({ items, onHome }: { items: { label: string; onClick?: () => void }[]; onHome: () => void }) {
-  return (
-    <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-lg font-medium text-fg-2">
-      <button type="button" onClick={onHome} className="group flex items-center gap-1 transition-colors hover:text-fg">
-        <Home className="h-5 w-5 transition-transform" aria-label="Dashboard" />
-      </button>
-      {items.map((item, index) => (
-        <span key={index} className="contents">
-          <ChevronRight className="h-5 w-5 text-fg-3" aria-hidden="true" />
-          {item.onClick ? (
-            <button type="button" onClick={item.onClick} className="transition-colors hover:text-fg">
-              {item.label}
-            </button>
-          ) : (
-            <span aria-current="page" className="font-semibold text-fg">
-              {item.label}
-            </span>
-          )}
-        </span>
-      ))}
-    </nav>
   );
 }
 
@@ -476,17 +457,7 @@ function ActivityTimeline({ logs, eggsPerCrate, className }: { logs: FlockLogs; 
 
 // ---------------------------------------------------------------- logs history
 
-type HistoryType = "ALL" | "FEED" | "MORTALITY" | "EGGS" | "WEIGHT" | "HEALTH" | "SALES" | "EXPENSE";
-
-export type BatchLogEntry = {
-  id: string;
-  type: Exclude<HistoryType, "ALL">;
-  date: string;
-  title: string;
-  detail: string;
-  amount?: number;
-  user?: PersonView | null;
-};
+type HistoryType = "ALL" | LogEntryType;
 
 const TYPE_FILTERS: { key: HistoryType; label: string }[] = [
   { key: "ALL", label: "All" },
@@ -499,7 +470,7 @@ const TYPE_FILTERS: { key: HistoryType; label: string }[] = [
   { key: "EXPENSE", label: "Expenses" },
 ];
 
-const TYPE_META: Record<Exclude<HistoryType, "ALL">, { label: string; icon: ElementType }> = {
+const TYPE_META: Record<LogEntryType, { label: string; icon: ElementType }> = {
   FEED: { label: "Feed", icon: Wheat },
   MORTALITY: { label: "Mortality", icon: Skull },
   EGGS: { label: "Eggs", icon: Egg },
@@ -508,91 +479,6 @@ const TYPE_META: Record<Exclude<HistoryType, "ALL">, { label: string; icon: Elem
   SALES: { label: "Sale", icon: ShoppingCart },
   EXPENSE: { label: "Expense", icon: Banknote },
 };
-
-/** `compareNewestFirst`: later dates first, then the larger id. */
-function compareNewestFirst(a: { date: string; id: string }, b: { date: string; id: string }) {
-  const dateDiff = new Date(b.date).getTime() - new Date(a.date).getTime();
-  if (dateDiff !== 0) return dateDiff;
-  return b.id.localeCompare(a.id);
-}
-
-/** `buildBatchLogEntries`. `expenses` is null for those who may not see finance. */
-export function buildBatchLogEntries(logs: FlockLogs, expenses: ExpenseLine[] | null, currency: string): BatchLogEntry[] {
-  const entries: BatchLogEntry[] = [];
-  for (const log of logs.feedingLogs) {
-    entries.push({
-      id: `feed-${log.id}`,
-      type: "FEED",
-      date: log.logDate,
-      title: log.itemName || "Feed consumption",
-      detail: `${Number(log.amountConsumed).toLocaleString()} ${log.unit || "bags"} consumed`,
-      user: log.user,
-    });
-  }
-  for (const record of logs.mortalityRecords) {
-    entries.push({
-      id: `mortality-${record.id}`,
-      type: "MORTALITY",
-      date: record.logDate,
-      title: record.type === "SICK" ? "Sick birds recorded" : "Mortality recorded",
-      detail: `${record.count} bird${record.count === 1 ? "" : "s"} · ${record.type === "SICK" ? "Sick" : "Dead"}`,
-      user: record.user,
-    });
-  }
-  for (const record of logs.eggProduction) {
-    entries.push({
-      id: `eggs-${record.id}`,
-      type: "EGGS",
-      date: record.logDate,
-      title: "Egg collection",
-      detail: `${record.eggsCollected.toLocaleString()} eggs collected`,
-      user: record.user,
-    });
-  }
-  for (const record of logs.weightRecords) {
-    entries.push({
-      id: `weight-${record.id}`,
-      type: "WEIGHT",
-      date: record.logDate,
-      title: "Weight check",
-      detail: `Average weight ${Number(record.averageWeight).toFixed(2)} kg`,
-      user: record.user,
-    });
-  }
-  const schedule = (prefix: string, label: string) => (s: FlockLogs["vaccinations"][number]) =>
-    entries.push({
-      id: `${prefix}-${s.id}`,
-      type: "HEALTH",
-      date: s.scheduledDate,
-      title: `${label} · ${s.name}`,
-      detail: [s.status, s.quantity != null ? `${Number(s.quantity)} ${s.unit || "doses"}` : null, s.notes].filter(Boolean).join(" · "),
-    });
-  logs.vaccinations.forEach(schedule("vaccine", "Vaccination"));
-  logs.medications.forEach(schedule("med", "Medication"));
-  if (expenses) {
-    for (const sale of logs.salesRecords) {
-      entries.push({
-        id: `sale-${sale.id}`,
-        type: "SALES",
-        date: sale.logDate,
-        title: sale.description || "Sale",
-        detail: `${sale.quantity.toLocaleString()} units @ ${formatCurrency(sale.unitPrice, currency)}`,
-        amount: sale.totalPrice,
-      });
-    }
-    for (const expense of expenses) {
-      entries.push({
-        id: `expense-${expense.id}`,
-        type: "EXPENSE",
-        date: expense.date,
-        title: expense.description || expense.category || "Expense",
-        detail: [expense.category, expense.kind, expense.percentage != null ? `${expense.percentage}%` : null].filter(Boolean).join(" · "),
-        amount: expense.amount,
-      });
-    }
-  }
-  return entries.sort((a, b) => compareNewestFirst(a, b));
-}
 
 function FlockLogsHistory({
   batchName,

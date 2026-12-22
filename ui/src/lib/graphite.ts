@@ -23,3 +23,14 @@ export const g = {
   segmentOn: "bg-raised-2 font-medium text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
   segmentOff: "text-fg-2 hover:text-fg",
 } as const;
+
+/** The web's `ink`: the same colours for inline styles and charts. */
+export const ink = {
+  muted: "var(--fg-3)",
+  bar: "var(--bar)",
+  accent: "var(--accent)",
+  yolk: "var(--yolk)",
+  warning: "var(--yolk)",
+  negative: "var(--neg-solid)",
+  straw: "var(--straw)",
+} as const;

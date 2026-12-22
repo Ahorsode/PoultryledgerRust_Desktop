@@ -50,6 +50,7 @@ function show(canEdit: boolean, houses: HouseView[] = []) {
         onChanged={vi.fn()}
         onOpen={onOpen}
         onSell={onSell}
+        onOpenReports={vi.fn()}
       />
     </ToastProvider>,
   );

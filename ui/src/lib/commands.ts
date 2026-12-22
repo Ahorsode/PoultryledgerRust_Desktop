@@ -1,4 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { BatchReportsView } from "../bindings/BatchReportsView";
+import type { DashboardView } from "../bindings/DashboardView";
+import type { EggStatsView } from "../bindings/EggStatsView";
+import type { FarmReportView } from "../bindings/FarmReportView";
+import type { FeedStatsView } from "../bindings/FeedStatsView";
+import type { OrderView } from "../bindings/OrderView";
 import type { FlockDetailView } from "../bindings/FlockDetailView";
 import type { PartnerInput } from "../bindings/PartnerInput";
 import type { FinanceData } from "../bindings/FinanceData";
@@ -129,7 +135,15 @@ export const api = {
   orderStatus: (id: string, status: string) => invoke<void>("order_status", { id, status }),
   paymentRecord: (input: { customerId: string; orderId: string; amount: string; paymentDate: string }) =>
     invoke<void>("payment_record", input),
-  /** Saves a PDF to the Downloads folder; returns its path. */
-  invoiceSave: (fileName: string, data: Uint8Array) => invoke<string>("invoice_save", { fileName, data: Array.from(data) }),
+  /** Saves a PDF, Word or CSV file to the Downloads folder; returns its path. */
+  downloadSave: (fileName: string, data: Uint8Array) => invoke<string>("download_save", { fileName, data: Array.from(data) }),
   whatsappOpen: (url: string) => invoke<void>("whatsapp_open", { url }),
+
+  dashboard: () => invoke<DashboardView>("dashboard_data"),
+  batchReports: () => invoke<BatchReportsView>("batch_reports"),
+  eggStats: () => invoke<EggStatsView>("egg_stats"),
+  feedStats: () => invoke<FeedStatsView>("feed_stats"),
+  salesHistory: () => invoke<OrderView[]>("sales_history"),
+  /** Both dates are `YYYY-MM-DD`, inclusive. */
+  farmReport: (startDate: string, endDate: string) => invoke<FarmReportView>("farm_report", { startDate, endDate }),
 };

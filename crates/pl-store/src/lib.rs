@@ -9,18 +9,21 @@
 mod health;
 mod migrations;
 
+pub mod analytics;
 pub mod apply;
 pub mod apply_finance;
 mod apply_inventory;
 mod apply_sales;
 pub mod batch_finance;
 pub mod context;
+pub mod dashboard;
 pub mod detail;
 pub mod finance;
 pub mod inventory;
 pub mod outbox;
 pub mod partners;
 pub mod profile;
+pub mod reports;
 pub mod sales;
 pub mod views;
 

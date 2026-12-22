@@ -6,9 +6,11 @@ import type { BatchFinance } from "../bindings/BatchFinance";
 import type { FlockDetailView } from "../bindings/FlockDetailView";
 import type { FlockLogs } from "../bindings/FlockLogs";
 import type { FlockView } from "../bindings/FlockView";
+import { ToastProvider } from "../components/toast";
 import { lifetimeBars } from "./FlockCharts";
 import { expenseShares } from "./FlockQuickLog";
-import FlockDetailPage, { buildBatchLogEntries, eggLine, recentActivity } from "./FlockDetail";
+import { buildBatchLogEntries } from "../lib/batch-log";
+import FlockDetailPage, { eggLine, recentActivity } from "./FlockDetail";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -153,7 +155,11 @@ async function open(view: FlockDetailView | null, canEditHealth = true) {
   invoke.mockImplementation(async (cmd: string) => (cmd === "flock_detail" ? view : { id: "new" }));
   const onBack = vi.fn();
   const onChanged = vi.fn();
-  render(<FlockDetailPage id="b1" currency="GHS" canEditHealth={canEditHealth} onBack={onBack} onChanged={onChanged} />);
+  render(
+    <ToastProvider>
+      <FlockDetailPage id="b1" currency="GHS" canEditHealth={canEditHealth} onHome={vi.fn()} onBack={onBack} onChanged={onChanged} />
+    </ToastProvider>,
+  );
   if (view) await screen.findByRole("heading", { level: 1 });
   else await screen.findByText("This unit could not be found.");
   return { user: userEvent.setup(), onBack, onChanged };

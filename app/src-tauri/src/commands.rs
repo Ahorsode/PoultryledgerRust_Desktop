@@ -1891,11 +1891,12 @@ pub fn payment_record(
     })
 }
 
-/// The file an invoice is saved as: never outside `dir`, and never over
+/// The file a download is saved as: never outside `dir`, and never over
 /// another file ("name (1).pdf", as a browser does).
-fn free_pdf_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+fn free_path(dir: &std::path::Path, name: &str, ext: &str) -> std::path::PathBuf {
     let stem: String = name
-        .strip_suffix(".pdf")
+        .strip_suffix(ext)
+        .and_then(|n| n.strip_suffix('.'))
         .unwrap_or(name)
         .chars()
         .map(|c| {
@@ -1907,31 +1908,40 @@ fn free_pdf_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
         })
         .take(120)
         .collect();
-    let mut path = dir.join(format!("{stem}.pdf"));
+    let mut path = dir.join(format!("{stem}.{ext}"));
     let mut n = 1;
     while path.exists() {
-        path = dir.join(format!("{stem} ({n}).pdf"));
+        path = dir.join(format!("{stem} ({n}).{ext}"));
         n += 1;
     }
     path
 }
 
-/// Saves the invoice the UI drew into the Downloads folder and says where.
+/// The kind of file a report may be saved as, from its name. Nothing the
+/// computer would run can be written this way.
+fn report_extension(file_name: &str, data: &[u8]) -> Option<&'static str> {
+    let ext = ["pdf", "doc", "csv"]
+        .into_iter()
+        .find(|ext| file_name.ends_with(&format!(".{ext}")))?;
+    (ext != "pdf" || data.starts_with(b"%PDF-")).then_some(ext)
+}
+
+/// Saves a file the UI made (an invoice, a report) into the Downloads folder
+/// and says where.
 #[tauri::command]
-pub fn invoice_save(app: tauri::AppHandle, file_name: String, data: Vec<u8>) -> Res<String> {
+pub fn download_save(app: tauri::AppHandle, file_name: String, data: Vec<u8>) -> Res<String> {
     use tauri::Manager;
     let failed = |e: String| {
-        tracing::error!(error = %e, "saving an invoice failed");
-        CommandError::msg("The invoice could not be saved to your Downloads folder.")
+        tracing::error!(error = %e, "saving a download failed");
+        CommandError::msg("The file could not be saved to your Downloads folder.")
     };
-    if !data.starts_with(b"%PDF-") {
-        return Err(failed("not a PDF".into()));
-    }
+    let ext = report_extension(&file_name, &data)
+        .ok_or_else(|| failed("not a PDF, Word or CSV file".into()))?;
     let dir = app
         .path()
         .download_dir()
         .map_err(|e| failed(e.to_string()))?;
-    let path = free_pdf_path(&dir, &file_name);
+    let path = free_path(&dir, &file_name, ext);
     std::fs::write(&path, data).map_err(|e| failed(e.to_string()))?;
     Ok(path.display().to_string())
 }
@@ -1952,24 +1962,119 @@ pub fn whatsapp_open(app: tauri::AppHandle, url: String) -> Res<()> {
     })
 }
 
+// ---------------------------------------------------------------- insight
+
+/// The dashboard (`getDashboardStats`).
+#[tauri::command]
+pub fn dashboard_data(state: State<'_, AppState>) -> Res<pl_store::dashboard::DashboardView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::dashboard::dashboard(
+            store.conn(),
+            ctx,
+            &time::now(),
+        )?)
+    })
+}
+
+/// Every flock's performance, for the reports and comparison pages.
+#[tauri::command]
+pub fn batch_reports(state: State<'_, AppState>) -> Res<pl_store::analytics::BatchReportsView> {
+    with_store(&state, |store, ctx| {
+        if !ctx.can(Module::Batches, Action::View) {
+            return Err(CommandError::msg("Unauthorized"));
+        }
+        Ok(pl_store::analytics::batch_reports(
+            store.conn(),
+            &ctx.farm_id,
+            &time::now(),
+            ctx.can(Module::Finance, Action::View),
+        )?)
+    })
+}
+
+#[tauri::command]
+pub fn egg_stats(state: State<'_, AppState>) -> Res<pl_store::analytics::EggStatsView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::analytics::egg_stats(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+#[tauri::command]
+pub fn feed_stats(state: State<'_, AppState>) -> Res<pl_store::analytics::FeedStatsView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::analytics::feed_stats(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+/// Every live order, newest first, for sales analytics.
+#[tauri::command]
+pub fn sales_history(state: State<'_, AppState>) -> Res<Vec<pl_store::sales::OrderView>> {
+    with_store(&state, |store, ctx| {
+        if !ctx.can(Module::Sales, Action::View) {
+            return Err(CommandError::msg("Unauthorized"));
+        }
+        Ok(pl_store::sales::orders(store.conn(), &ctx.farm_id, None)?)
+    })
+}
+
+/// The farm's figures for a period. Both dates are `YYYY-MM-DD`, inclusive.
+#[tauri::command]
+pub fn farm_report(
+    state: State<'_, AppState>,
+    start_date: String,
+    end_date: String,
+) -> Res<pl_store::reports::FarmReportView> {
+    with_store(&state, |store, ctx| {
+        if !ctx.can(Module::Finance, Action::View) {
+            return Err(CommandError::msg("Unauthorized"));
+        }
+        let (Some(start), Some(end)) = (
+            time::date_input_to_timestamp(&start_date),
+            time::date_input_to_timestamp(&end_date),
+        ) else {
+            return Err(CommandError::msg("Pick a start and an end date."));
+        };
+        Ok(pl_store::reports::farm_report(
+            store.conn(),
+            &ctx.farm_id,
+            &start,
+            &end,
+        )?)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::free_pdf_path;
+    use super::{free_path, report_extension};
 
     #[test]
-    fn invoices_stay_in_the_folder_and_keep_older_files() {
-        let dir = std::env::temp_dir().join(format!("pl-invoice-{}", std::process::id()));
+    fn downloads_stay_in_the_folder_and_keep_older_files() {
+        let dir = std::env::temp_dir().join(format!("pl-download-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let first = free_pdf_path(&dir, "HL-2026-000123_Ama.pdf");
+        let first = free_path(&dir, "HL-2026-000123_Ama.pdf", "pdf");
         assert_eq!(first, dir.join("HL-2026-000123_Ama.pdf"));
         std::fs::write(&first, b"x").unwrap();
         assert_eq!(
-            free_pdf_path(&dir, "HL-2026-000123_Ama.pdf"),
+            free_path(&dir, "HL-2026-000123_Ama.pdf", "pdf"),
             dir.join("HL-2026-000123_Ama (1).pdf")
         );
-        let odd = free_pdf_path(&dir, "..\\..\\evil/../x.exe");
+        assert_eq!(
+            free_path(&dir, "egg-sales-2026-12-22.csv", "csv"),
+            dir.join("egg-sales-2026-12-22.csv")
+        );
+        let odd = free_path(&dir, "..\\..\\evil/../x.exe", "pdf");
         assert_eq!(odd.parent(), Some(dir.as_path()));
         assert_eq!(odd.extension().unwrap(), "pdf");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_documents_can_be_saved() {
+        assert_eq!(report_extension("a.pdf", b"%PDF-1.3"), Some("pdf"));
+        assert_eq!(report_extension("a.pdf", b"MZ"), None);
+        assert_eq!(report_extension("a.csv", b"Date"), Some("csv"));
+        assert_eq!(report_extension("a.doc", b"<html>"), Some("doc"));
+        assert_eq!(report_extension("a.exe", b"MZ"), None);
+        assert_eq!(report_extension("a.csv.bat", b"x"), None);
     }
 }

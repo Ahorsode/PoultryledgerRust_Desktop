@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { Banknote, CheckCircle2, Clock, CreditCard, FileDown, Loader2, MessageCircle, Plus, ShoppingCart, TrendingUp, Users, XCircle } from "lucide-react";
+import { Banknote, BarChart3, CheckCircle2, Clock, CreditCard, FileDown, Loader2, MessageCircle, Plus, ShoppingCart, TrendingUp, Users, XCircle } from "lucide-react";
 import type { OrderView } from "../bindings/OrderView";
 import type { SalesPageView } from "../bindings/SalesPageView";
 import { api, errorMessage } from "../lib/commands";
@@ -24,6 +24,9 @@ export function orderTypeLabels(order: Pick<OrderView, "items">) {
   if (order.items.some((item) => item.livestockId)) labels.push("Birds");
   return labels.length ? labels : ["Custom"];
 }
+
+const headerLink =
+  "flex items-center gap-2 rounded-md border border-fg/10 bg-fg/[0.04] px-4 py-2 text-[11px] font-medium text-fg-2 transition-colors hover:bg-fg/10 hover:text-fg";
 
 const DAY = 1000 * 60 * 60 * 24;
 
@@ -63,21 +66,26 @@ export default function SalesPage({
   canViewCustomers,
   currency,
   sellFlockId,
+  openSellOnLoad = false,
   onChanged,
   onOpenCustomers,
+  onOpenAnalytics,
 }: {
   canEdit: boolean;
   canViewCustomers: boolean;
   currency: string;
   /** Opened from a flock's "Quick sell": the form starts on that flock. */
   sellFlockId?: string | null;
+  /** The dashboard's "Record a sale". */
+  openSellOnLoad?: boolean;
   /** Stock, flocks, customers and the ledger change with a sale. */
   onChanged: () => void;
   onOpenCustomers: () => void;
+  onOpenAnalytics: () => void;
 }) {
   const toast = useToast();
   const [data, setData] = useState<SalesPageView | null>(null);
-  const [isOpen, setIsOpen] = useState(Boolean(sellFlockId));
+  const [isOpen, setIsOpen] = useState(Boolean(sellFlockId) || (openSellOnLoad && canEdit));
 
   const refresh = useCallback(async () => {
     try {
@@ -150,12 +158,12 @@ export default function SalesPage({
           <p className="mt-2 text-sm text-fg-2">Orders, payments and what customers still owe</p>
         </div>
         <div className="flex items-center gap-2">
+          <button type="button" onClick={onOpenAnalytics} className={headerLink}>
+            <BarChart3 className="h-4 w-4" />
+            Sales analytics
+          </button>
           {canViewCustomers ? (
-            <button
-              type="button"
-              onClick={onOpenCustomers}
-              className="flex items-center gap-2 rounded-md border border-fg/10 bg-fg/[0.04] px-4 py-2 text-[11px] font-medium text-fg-2 transition-colors hover:bg-fg/10 hover:text-fg"
-            >
+            <button type="button" onClick={onOpenCustomers} className={headerLink}>
               <Users className="h-4 w-4" />
               Customers
             </button>
@@ -372,7 +380,7 @@ function SalesRowActions({
     }
   };
 
-  const saveInvoice = async () => api.invoiceSave(invoiceFileName(order), await buildInvoicePdf(order, eggsPerCrate, currency));
+  const saveInvoice = async () => api.downloadSave(invoiceFileName(order), await buildInvoicePdf(order, eggsPerCrate, currency));
 
   const download = () =>
     run(

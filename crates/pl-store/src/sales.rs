@@ -132,8 +132,8 @@ fn text(t: Option<String>) -> String {
     amount(t).to_db_text()
 }
 
-/// `getAllOrders`: the 50 newest by order date.
-fn orders(conn: &Connection, farm_id: &str) -> Result<Vec<OrderView>> {
+/// Live orders, newest first; `getAllOrders` takes 50.
+pub fn orders(conn: &Connection, farm_id: &str, limit: Option<u32>) -> Result<Vec<OrderView>> {
     let mut stmt = conn.prepare(
         r#"SELECT o.id, o."customerId", o.invoice_number, o.subtotal_amount, o.tax_amount, o."totalAmount",
                   o."discountAmount", o.status, o.order_date, o.paid_at,
@@ -142,10 +142,10 @@ fn orders(conn: &Connection, farm_id: &str) -> Result<Vec<OrderView>> {
            LEFT JOIN customers c ON c.id = o."customerId"
            LEFT JOIN users u ON u.id = o.user_id
            WHERE o."farmId" = ?1 AND o.is_deleted = 0
-           ORDER BY o.order_date DESC, o.rowid DESC LIMIT 50"#,
+           ORDER BY o.order_date DESC, o.rowid DESC LIMIT ?2"#,
     )?;
     let mut orders = stmt
-        .query_map([farm_id], |r| {
+        .query_map(params![farm_id, limit.map_or(-1, i64::from)], |r| {
             let customer: Option<String> = r.get(10)?;
             let role: Option<String> = r.get(16)?;
             Ok(OrderView {
@@ -273,7 +273,7 @@ pub fn sales_page(conn: &Connection, ctx: &AuthContext) -> Result<SalesPageView>
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(SalesPageView {
-        orders: orders(conn, farm)?,
+        orders: orders(conn, farm, Some(50))?,
         order_count: conn.query_row(
             r#"SELECT count(*) FROM orders WHERE "farmId" = ?1 AND is_deleted = 0"#,
             params![farm],

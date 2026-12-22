@@ -92,6 +92,7 @@ export default function InventoryPage({
   eggsPerCrate = 30,
   onChanged,
   onOpenItem,
+  openAddOnLoad = false,
 }: {
   canEdit: boolean;
   currency: string;
@@ -99,13 +100,15 @@ export default function InventoryPage({
   /** Other screens read stock too: tell the app something changed. */
   onChanged: () => void;
   onOpenItem: (id: string) => void;
+  /** The dashboard's "Add stock". */
+  openAddOnLoad?: boolean;
 }) {
   const toast = useToast();
   const money = (v: number) => formatCurrency(v, currency);
   const [data, setData] = useState<InventoryPageView | null>(null);
   const [loading, setLoading] = useState(true);
   const [showUsedUp, setShowUsedUp] = useState(false);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(openAddOnLoad && canEdit);
   const [editing, setEditing] = useState<Item | null>(null);
   const [isPending, setIsPending] = useState(false);
   const [showSupplierModal, setShowSupplierModal] = useState(false);

@@ -6,11 +6,12 @@
 
 use pl_domain::batch_finance::{round_money, BatchFinance, InitialCosts, RevenueItem};
 use pl_domain::money::Quantity;
+use pl_domain::performance::day_label;
 use pl_domain::time;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::batch_finance::{flock_money, initial_costs, AllocationFlockView};
+use crate::batch_finance::{initial_costs, AllocationFlockView, FarmMoney};
 use crate::views::{
     self, flock_row, FlockView, HealthItemView, PersonView, ScheduleView, FLOCK_SELECT,
 };
@@ -179,17 +180,6 @@ pub struct FlockDetailView {
 }
 
 const FEED_CATEGORIES: &str = "'FEED', 'FEEDS', 'FEED_RAW', 'FEED_FINISHED'";
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-/// `dayLabel`: "Dec 21" for the UTC day `2026-12-21`.
-pub fn day_label(key: &str) -> String {
-    let month: usize = key.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(1);
-    let day: u32 = key.get(8..10).and_then(|d| d.parse().ok()).unwrap_or(1);
-    format!("{} {day}", MONTHS[month.clamp(1, 12) - 1])
-}
-
 /// `Math.round(x * 100) / 100`.
 fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
@@ -427,8 +417,9 @@ pub fn flock_detail(
 
     let initial_costs = initial_costs(conn, id)?;
     let (finance, sales, active) = if access.view_finance {
-        let m = flock_money(conn, farm_id, id, &batch.arrival_date, &initial_costs, now)?;
-        (Some(m.finance), m.revenue, m.active)
+        let farm = FarmMoney::load(conn, farm_id, now)?;
+        let finance = farm.flock(conn, farm_id, id, &batch.arrival_date, &initial_costs)?;
+        (Some(finance), farm.sales(id).to_vec(), farm.active)
     } else {
         (None, Vec::new(), Vec::new())
     };

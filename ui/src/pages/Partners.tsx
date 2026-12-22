@@ -9,7 +9,7 @@
 
 import { useState } from "react";
 import type { ElementType, FormEvent, ReactNode } from "react";
-import { AlertCircle, Calendar, ExternalLink, Mail, MapPin, Phone, Star, TrendingUp, Truck, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, AlertCircle, Calendar, ExternalLink, Mail, MapPin, Phone, Star, TrendingUp, Truck, UserPlus, Users } from "lucide-react";
 import type { PartnerStatView } from "../bindings/PartnerStatView";
 import { api, errorMessage } from "../lib/commands";
 import { cn, formatCurrency } from "../lib/format";
@@ -174,6 +174,7 @@ export default function PartnersPage({
   canEdit,
   onChanged,
   onOpenStatement,
+  onHome,
 }: {
   kind: PartnerKind;
   partners: PartnerStatView[];
@@ -181,6 +182,7 @@ export default function PartnersPage({
   canEdit: boolean;
   onChanged: () => void;
   onOpenStatement: (id: string) => void;
+  onHome: () => void;
 }) {
   const t = TEXT[kind];
   const isSupplier = kind === "SUPPLIER";
@@ -197,9 +199,19 @@ export default function PartnersPage({
   return (
     <div className="relative mx-auto max-w-[1600px] space-y-7 px-5 py-9">
       <div className="flex flex-col items-start justify-between gap-4 px-2 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-3xl font-semibold leading-tight text-fg">{t.title}</h1>
-          <p className="mt-2 text-sm text-fg-2">{t.subtitle}</p>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            aria-label="Back to dashboard"
+            onClick={onHome}
+            className="shrink-0 rounded-full border border-fg/10 bg-fg/5 p-3 transition-colors hover:bg-fg/10"
+          >
+            <ArrowLeft className="h-6 w-6 text-fg-3" />
+          </button>
+          <div>
+            <h1 className="text-3xl font-semibold leading-tight text-fg">{t.title}</h1>
+            <p className="mt-2 text-sm text-fg-2">{t.subtitle}</p>
+          </div>
         </div>
         {canEdit ? (
           <Button variant="accent" onClick={() => setAdding(true)}>

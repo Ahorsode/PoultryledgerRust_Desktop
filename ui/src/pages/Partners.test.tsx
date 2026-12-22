@@ -43,6 +43,7 @@ function show(kind: PartnerKind, canEdit = true) {
         canEdit={canEdit}
         onChanged={onChanged}
         onOpenStatement={onOpenStatement}
+        onHome={vi.fn()}
       />
     </ToastProvider>,
   );

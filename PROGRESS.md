@@ -1,6 +1,30 @@
 # Progress
 
-## Current phase: P5 – Dashboard, analytics and reports (next)
+## Current phase: P6 – Team, inbox, notifications, settings (next)
+
+## P5 – Dashboard, analytics and reports (offline, done)
+
+- Dashboard (`dashboard_data`): the farm overview, the owner's "Farm summary", and the finance roles' and
+  workers' own dashboards. The app now opens on it. Its shortcuts open the target page with the form showing.
+- Analytics (`batch_reports`): flock performance ("Batch reports" on Livestock) and the comparison page
+  ("Analytics" in the sidebar) share one view, which reuses the flock page's money code. Egg, feed and sales
+  analytics are linked from their pages.
+- Reports (`farm_report`): the farm figures for a period, and "Make a report" for one flock or all of them, as
+  PDF, Word or a WhatsApp message; also on the flock page. The eggs screen downloads CSV and PDF.
+- Rust saves every download (`download_save`): only `.pdf`, `.doc` and `.csv`, only to Downloads, never over
+  another file.
+- `pl-domain::performance` ports `batch-performance.ts`, `executive-metrics.ts` and `farm-reminders.ts`. The
+  same examples were run through the web's own TypeScript and gave identical results.
+- Looked at in the built app, with the real data and with sample figures put into the window only (nothing
+  saved): dashboard, summary, comparison, flock performance, egg and feed analytics, reports, the report
+  maker's preview. Sales analytics, the finance roles' and workers' dashboards, and saving a file to Downloads
+  are covered by tests only; the PDFs were drawn to a scratch folder and checked by eye.
+- No schema change. Not ported: `productivity-index.ts` (the web works it out but no screen shows it) and the
+  old `sales` table (below).
+
+### Next (P6)
+Team, inbox and messages, notifications with local reminders, settings, trash, profile, audit log. Most of the
+team and messaging parts need the server.
 
 ## P4 – Commerce and finance (offline, done)
 
@@ -47,9 +71,6 @@
 - The flock page and the Sales tab were looked at in the built app, with sample figures put into the window
   only (nothing saved); the cost dialog is covered by a UI test only.
 
-### Next (P5)
-Dashboard, flock / egg / sales analytics (with `/dashboard/sales/[id]`), comparison, and the reports with
-their CSV / PDF downloads.
 
 ## P3 – Daily operations (offline, done)
 
@@ -136,6 +157,28 @@ option that changes neither the web app nor the live database: the offline core.
 - No `.vercelignore` exists in the web repo (moot now that desktop is outside it).
 
 ## Questions for the owner
+- **Owners see one of two dashboards on the web.** PREMIUM farms get "Farm summary", the others the overview.
+  This computer does not know the plan, so the desktop lets owners switch, starting on the overview.
+- **Web bugs the desktop does not copy**, because the page would be empty or wrong:
+  - Egg analytics reads fields that do not exist, so the web always shows 0 eggs and 0 cracked.
+  - Feed analytics leaves the feed's name blank for the same reason.
+  - Sales analytics and `/dashboard/sales/[id]` read the old `sales` table, which nothing fills any more. The
+    desktop uses the farm's orders. No web page links to sales or feed analytics; the desktop has buttons.
+  - The finance roles' dashboard says "Walk-in" for every order; the desktop shows the customer and status.
+  - The farm PDF says feed is in kg, but feed is logged in bags; the desktop says bags.
+  - Egg and feed analytics leave out deleted records, as their main pages do.
+- **The dashboard counts deleted and cancelled records.** Deleted flocks still marked active appear under
+  "Active units" and "Live animals"; deleted eggs and deaths, and cancelled or deleted orders, are in the
+  totals. The desktop copies this so both apps show the same numbers.
+- **The profit trend is always +100% or 0%** in the farm summary: the web compares with the week before but
+  only reads the last 7 days. The desktop copies this.
+- **Medication alerts never wait.** Every pending medication shows as "due", however far off, while
+  vaccinations show 3 days ahead. The desktop copies this.
+- **"Quantity (kg)"** on the dashboard's unit cards is the number of animals. The desktop copies this.
+- **The Reports page's average FCR is a guess**: it assumes 1.8 kg per bird and shows 1.65 when nothing was
+  fed. "Deaths" there includes sick birds. The desktop copies both.
+- **Reminders use UTC**, like the web's server: 18:00 means 18:00 in Ghana, an hour later in Nigeria.
+- **The farm PDF has no button on the web** (only its address works). The desktop has "Download PDF".
 - **The flock page counts deleted logs.** `getFlockDeepDive` reads the unit's feedings and egg
   collections without `isDeleted: false`, so deleted ones still show in Recent activity and the logs
   history and still count in FCR and the egg chart. The desktop copies this. It also opens deleted units.

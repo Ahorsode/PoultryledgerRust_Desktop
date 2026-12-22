@@ -9,31 +9,31 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 
 | Web route | Phase | Web commit | Desktop | Notes |
 |---|---|---|---|---|
-| `/dashboard` (executive dashboard) | P5 | 4ef981a | todo | |
+| `/dashboard` (executive dashboard) | P5 | 4ef981a | done | overview (figures, egg week, alerts, money, egg stock, growth, active units), farm summary (owner; a switch stands in for the PREMIUM check), finance roles, workers with shortcuts that open the form; no pull to refresh |
 | `/dashboard/houses` | P2 | 4ef981a | in progress | offline add/edit/delete done (owner/manager rule, FK refusal, copy); sync waits on the server decision |
-| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick), Manage button and double-click to manage; quick sell opens Sales on the flock; "What did this flock cost?" after adding; not yet: batch reports button (P5) |
-| `/dashboard/flocks/[id]` | P3, P4 | f120852 | in progress | header (breadcrumbs, head count), quick log (weight, feed, eggs, deaths / sick, sale, expense), age / FCR / mortality / stock cards, revenue / expenses / profit strip, finance, egg, mortality and sales charts, revenue and expense breakdowns, initial investment, health schedule panel, batch details, recent activity, logs history with every filter; not yet: report generator (P5); no plan gate `BATCH_DETAILS` offline |
-| `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
+| `/dashboard/flocks` | P2 | 4ef981a | done | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick), Manage button and double-click to manage; quick sell opens Sales on the flock; "What did this flock cost?" after adding, Batch reports |
+| `/dashboard/flocks/[id]` | P3, P4 | f120852 | done | header (breadcrumbs, head count), quick log (weight, feed, eggs, deaths / sick, sale, expense), age / FCR / mortality / stock cards, revenue / expenses / profit strip, finance, egg, mortality and sales charts, revenue and expense breakdowns, initial investment, health schedule panel, batch details, recent activity, logs history with every filter, report maker; no plan gate `BATCH_DETAILS` offline |
+| `/dashboard/flocks/analytics` | P5 | 4ef981a | done | flock picker, FCR / mortality / profit / birds, weekly FCR trend, mortality gauge, revenue and expenses of 10 flocks; no plan gate `BATCH_DETAILS` offline |
 | `/dashboard/feed` | P3 | f120852 | done | log / edit / delete feedings from stock or a mix, feed mixes, FCR, active mixes, inventory check, ingredient usage, history; "Add feed stock" goes to the stock screen |
-| `/dashboard/feed/analytics` | P5 | 4ef981a | todo | |
-| `/dashboard/eggs` | P3 | f120852 | done | log / edit / delete collections, "Unsorted" category and egg stock item, layer flocks, today tray, stock filter, Sales tab, double-click opens the batch; not yet: CSV/PDF downloads, Egg analytics link (P5) |
-| `/dashboard/eggs/analytics` | P5 | 4ef981a | todo | |
+| `/dashboard/feed/analytics` | P5 | 4ef981a | done | stock against reorder level, latest feedings with the feed name (blank on the web); opened from the Feeding page |
+| `/dashboard/eggs` | P3 | f120852 | done | log / edit / delete collections, "Unsorted" category and egg stock item, layer flocks, today tray, stock filter, Sales tab, double-click opens the batch, CSV / PDF downloads, Egg analytics |
+| `/dashboard/eggs/analytics` | P5 | 4ef981a | done | totals and the 15 latest collections (the web shows 0, see PROGRESS.md) |
 | `/dashboard/mortality` | P3 | f120852 | done | totals, quick logger, history (50 newest, like the web), "Explore" opens the unit's page |
 | `/dashboard/quarantine` | P3 | f120852 | done | rooms, isolate (with new-room path), recover / died; no plan-feature lock in local mode |
 | `/dashboard/health` | P3 | f120852 | done | vaccination & medication schedules: several at once, new items to stock, status (with ONE_TIME / measured stock use and restore), delete, overdue; no plan gate offline |
 | `/dashboard/climate` | P3 | f120852 | n/a | the web route only redirects to `/dashboard/houses` and is not in the navigation; the houses page shows no climate readings, so there is nothing more to port |
-| `/dashboard/inventory` | P4 | 4ef981a | done | in stock / used up, egg stock by active layer flock, counts, tables by type; add (supplier, paid in full / part / not, purchase expense, supplier balance), edit, delete with reason, add a supplier from the form; no narrow-screen card list, `?quick=add` waits for the dashboard (P5) |
+| `/dashboard/inventory` | P4 | 4ef981a | done | in stock / used up, egg stock by active layer flock, counts, tables by type; add (supplier, paid in full / part / not, purchase expense, supplier balance), edit, delete with reason, add a supplier from the form; no narrow-screen card list |
 | `/dashboard/inventory/[id]` | P4 | 4ef981a | done | stock left, recorded usage, each feeding or scheduled dose with its flock |
-| `/dashboard/sales` | P4 | 4ef981a | done | figures, 50 newest orders, top customers; two-step sale form (eggs oldest first or from one flock, birds, other items; line and sale discounts, free crates; cash / MoMo / bank / credit; hand over now or later; add a customer from the form), record payment, complete, cancel, invoice PDF (saved to Downloads) and WhatsApp Web; reads sales settings (the screen to change them is P6); no narrow-screen card list, `?quick=sell` waits for the dashboard (P5) |
-| `/dashboard/sales/[id]` | P5 | 4ef981a | todo | shows the old `sales` table, which nothing on the web writes any more; only sales analytics links to it, so it moves with analytics |
-| `/dashboard/sales/analytics` | P5 | 4ef981a | todo | |
-| `/dashboard/sales/customers` | P4 | 4ef981a | done | totals, cards (call / profile dialogs), add with the folded address and old balance; no back arrow (dashboard is P5), no "Call now" link and no CRM plan gate offline |
+| `/dashboard/sales` | P4 | 4ef981a | done | figures, 50 newest orders, top customers; two-step sale form (eggs oldest first or from one flock, birds, other items; line and sale discounts, free crates; cash / MoMo / bank / credit; hand over now or later; add a customer from the form), record payment, complete, cancel, invoice PDF (saved to Downloads) and WhatsApp Web; reads sales settings (the screen to change them is P6); no narrow-screen card list |
+| `/dashboard/sales/[id]` | P5 | 4ef981a | done | an order from sales analytics; the web reads its unused `sales` table |
+| `/dashboard/sales/analytics` | P5 | 4ef981a | done | totals and every live order; the web reads its unused `sales` table; opened from the Sales page |
+| `/dashboard/sales/customers` | P4 | 4ef981a | done | totals, cards (call / profile dialogs), add with the folded address and old balance; no "Call now" link and no CRM plan gate offline |
 | `/dashboard/sales/customers/[id]/statement` | P4 | 4ef981a | done | orders newest first with items and discounts; PDF button disabled as on the web |
 | `/dashboard/suppliers` | P4 | 4ef981a | done | same cards with supplier wording; totals from stock items (level × cost); no SUPPLIERS plan gate offline |
 | `/dashboard/suppliers/[id]/statement` | P4 | 4ef981a | done | stock items and expenses merged, newest first |
 | `/dashboard/finance` | P4 | 4ef981a | done | totals, filters, outstanding balances, ledger (entries and expenses, 50 at a time), new entry with split across flocks (evenly, by birds, by hand), settle, delete with reason; flock buying-cost and health-price prompts and the health expense backfill; no narrow-screen card list, no FINANCE plan gate offline |
-| `/dashboard/analytics/compare` | P5 | 4ef981a | todo | |
-| `/dashboard/reports` | P5 | 4ef981a | todo | + PDF export (`/api/reports/pdf`) |
+| `/dashboard/analytics/compare` | P5 | 4ef981a | done | copied nearly as is; no narrow-screen chart layout |
+| `/dashboard/reports` | P5 | 4ef981a | done | batch reports (dates, contents, PDF / Word, preview, WhatsApp), farm figures for a period, trend, categories, audit trail, farm PDF (`/api/reports/pdf`, drawn with jsPDF) |
 | `/dashboard/team` | P6 | 4ef981a | todo | read offline, edit online |
 | `/dashboard/inbox`, `/inbox/team`, `/inbox/team/[memberId]` | P6 | 4ef981a | todo | queued sends |
 | `/dashboard/messages` | P6 | 4ef981a | todo | |
