@@ -28,13 +28,17 @@
 of `poultry-pms` (worktree `../poultry-pms-desktop-sync`), not pushed. How it works: `docs/desktop-sync.md` there.
 
 - Done: sign-in, refresh with rotating tokens, first password from an invite code, computer binding, a signed licence per
-  farm, pull / bootstrap with a table and column allow-list, and idempotent push for houses and flocks (7 of the 49
-  mutations). 25 tests run on a real Postgres; the web's other tests, lint and build pass.
+  farm, pull / bootstrap with a table and column allow-list, and idempotent push for all 49 kinds of change.
+- The web's own server actions run for pushed changes, in one transaction and with the desktop's ids, so both follow the
+  same rules. 37 server tests; the web's other tests, lint and build pass.
+- **Every kind of change is compared**: the end-to-end test makes 58 changes of all 49 kinds without internet, sends them,
+  and finds every record as the desktop had worked it out. Only the audit log's own notes and some ids differ.
+- One rule was added on the web: eggs collected on the same day are sold in the order they were entered. Before, the
+  database picked, so which flock was credited with a sale could be chance. The desktop now uses the same rule.
 - A first load of 50,000 rows took 1.3 s against a local database.
 - Different from the prompt: the change log is its own table, not a `syncVersion` column on each table (that would break
   web pages that pass rows to the browser), and the cursor is text, not a number.
 - `docs/flutter`'s `/api/licenses/device/activate` is not built: this app registers its computer when signing in.
-- **Next on the server:** move the rules behind the other 42 mutations into `src/lib/services`, module by module.
 - **To go live, the owner:** sets the two secrets, then merges. Merging to `main` changes the live database.
 
 ## Current phase: P7 – Hardening (done, except what needs a certificate, a place for updates, or the server)
@@ -371,6 +375,12 @@ option that changes neither the web app nor the live database: the offline core.
   The desktop copies this.
 - **Records made without an account**: should signing in offer to move them to the farm on the website? The outbox has every
   change, so it can be done once the server takes all kinds.
+- **Some of the website's actions check no permission.** Their buttons are hidden, but the actions themselves let any
+  signed-in member of the farm change an order's status, edit or delete feedings, change or delete vaccine and medicine
+  schedules, add customers and feed recipes, and log weights. Farm and sales settings too; for the desktop those are limited
+  to the owner and managers. Some also find records by id without checking the farm (`updateFeedingLog`,
+  `deleteFeedingLog`, `restoreFeedingLog`): someone from another farm who knows an id could change it on the website. The
+  desktop's pushes check the farm first. Worth fixing on the website.
 - **Does a paid plan include the desktop app?** The web has both a farm plan and a separate licence per computer (a new
   one starts with 30 days). The signed licence carries both dates; which one makes the app read-only is not decided. For now the farm plan does.
 - **Some of the web's colours are hard to read** for people with weak sight: white on green buttons (3.8:1), green

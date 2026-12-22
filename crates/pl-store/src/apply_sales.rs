@@ -105,7 +105,7 @@ fn egg_collections(
              AND CASE WHEN ?2 IS NULL
                  THEN lower(b.status) = 'active' AND b.type = 'POULTRY_LAYER' AND b.is_deleted = 0
                  ELSE e."batchId" = ?2 END
-           ORDER BY e."logDate", e.rowid"#,
+           ORDER BY e."logDate", e."createdAt", e.id"#,
     )?;
     let rows = stmt.query_map(params![farm_id, scope.batch_id, scope.category_id], |r| {
         Ok((r.get(0)?, r.get(1)?, r.get(2)?))
@@ -157,7 +157,7 @@ fn take_eggs(
 fn return_eggs(tx: &Transaction<'_>, farm_id: &str, quantity: i64) -> rusqlite::Result<()> {
     let mut stmt = tx.prepare(
         r#"SELECT id, "eggsCollected" - "unusableCount" - "eggsRemaining" FROM egg_production
-           WHERE "farmId" = ?1 ORDER BY "logDate" DESC, rowid DESC"#,
+           WHERE "farmId" = ?1 ORDER BY "logDate" DESC, "createdAt" DESC, id DESC"#,
     )?;
     let rows: Vec<(String, i64)> = stmt
         .query_map([farm_id], |r| Ok((r.get(0)?, r.get(1)?)))?

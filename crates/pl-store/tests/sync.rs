@@ -375,6 +375,32 @@ fn a_refused_change_is_undone_and_listed() {
 }
 
 #[test]
+fn a_row_keeps_its_place_when_the_server_sends_it_again() {
+    let mut server = Server::new();
+    for i in 0..4 {
+        server
+            .run(Mutation::HouseCreate(house(&format!("h{i}"), "H")))
+            .unwrap();
+    }
+    let mut here = account_store(true);
+    full_sync(&mut here, &mut server, 0);
+    server
+        .run(Mutation::HouseUpdate(house("h1", "Changed")))
+        .unwrap();
+    full_sync(&mut here, &mut server, 0);
+    let order: Vec<String> = here
+        .conn()
+        .prepare("SELECT id FROM houses ORDER BY rowid")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(order, ["h0", "h1", "h2", "h3"]);
+    assert_eq!(dump(&here), dump(&server.store));
+}
+
+#[test]
 fn a_reset_drops_what_the_person_may_no_longer_see() {
     let mut server = Server::new();
     server

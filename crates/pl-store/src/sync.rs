@@ -373,6 +373,7 @@ fn to_sql(value: Option<&Value>) -> Sql {
 
 /// Writes whole rows. Run with foreign keys off: a person may see a record but
 /// not the one it points to, and REPLACE must not delete a row's children.
+/// A row keeps its rowid, which settles the order of entries with the same date.
 struct RowWriter<'c> {
     conn: &'c Connection,
     known: std::collections::HashMap<String, (Vec<String>, String)>,
@@ -395,8 +396,9 @@ impl<'c> RowWriter<'c> {
             let cols = columns(self.conn, table)?;
             let names: Vec<_> = cols.iter().map(|c| format!("\"{c}\"")).collect();
             let marks: Vec<_> = (1..=cols.len()).map(|i| format!("?{i}")).collect();
+            let id = 1 + cols.iter().position(|c| c == "id").unwrap_or_default();
             let sql = format!(
-                "INSERT OR REPLACE INTO \"{table}\" ({}) VALUES ({})",
+                "INSERT OR REPLACE INTO \"{table}\" (rowid, {}) VALUES ((SELECT rowid FROM \"{table}\" WHERE id = ?{id}), {})",
                 names.join(", "),
                 marks.join(", ")
             );
