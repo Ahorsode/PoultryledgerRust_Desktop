@@ -26,6 +26,23 @@ export function formatDate(value: string | Date): string {
   return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
+/** `currencySymbol`: "GH₵" for GHS. */
+export function currencySymbol(currency: string): string {
+  try {
+    const part = new Intl.NumberFormat(localeForCurrency(currency), { style: "currency", currency, currencyDisplay: "narrowSymbol" })
+      .formatToParts(0)
+      .find((item) => item.type === "currency");
+    return part?.value ?? currency;
+  } catch {
+    return currency;
+  }
+}
+
+/** Compact amount for chart axes, e.g. "GH₵12K". */
+export function formatCompactMoney(amount: number | string, currency: string): string {
+  return `${currencySymbol(currency)}${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(Number(amount))}`;
+}
+
 /** The web's `formatCurrency`: "GH₵1,200.00", in the currency's home style. */
 export function formatCurrency(amount: number | string, currency: string): string {
   return new Intl.NumberFormat(localeForCurrency(currency), { style: "currency", currency }).format(Number(amount));

@@ -11,6 +11,8 @@ import type { StatementView } from "../bindings/StatementView";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CommandError } from "../bindings/CommandError";
 import type { EggInput } from "../bindings/EggInput";
+import type { EggSaleView } from "../bindings/EggSaleView";
+import type { ExpenseQuickInput } from "../bindings/ExpenseQuickInput";
 import type { EggLogView } from "../bindings/EggLogView";
 import type { EggSettingsView } from "../bindings/EggSettingsView";
 import type { FeedData } from "../bindings/FeedData";
@@ -78,6 +80,7 @@ export const api = {
 
   eggSettings: () => invoke<EggSettingsView>("egg_settings"),
   eggList: () => invoke<EggLogView[]>("egg_list"),
+  eggSales: () => invoke<EggSaleView[]>("egg_sales"),
   eggCreate: (batchId: string, input: EggInput) => invoke<Saved>("egg_create", { batchId, input }),
   eggUpdate: (id: string, input: EggInput) => invoke<null>("egg_update", { id, input }),
   eggDelete: (id: string, reason: string) => invoke<null>("egg_delete", { id, reason }),
@@ -101,6 +104,7 @@ export const api = {
   healthScheduleDelete: (kind: "VACCINATION" | "MEDICATION", id: string) => invoke<null>("health_schedule_delete", { kind, id }),
 
   flockDetail: (id: string) => invoke<FlockDetailView | null>("flock_detail", { id }),
+  expenseQuickLog: (input: ExpenseQuickInput) => invoke<Saved>("expense_quick_log", { input }),
   weightLog: (batchId: string, averageWeight: string, logDate: string) =>
     invoke<Saved>("weight_log", { batchId, averageWeight, logDate }),
   feedingQuickLog: (batchId: string, feedTypeId: string, amountConsumed: string, logDate: string) =>

@@ -2,9 +2,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { BatchFinance } from "../bindings/BatchFinance";
 import type { FlockDetailView } from "../bindings/FlockDetailView";
 import type { FlockLogs } from "../bindings/FlockLogs";
 import type { FlockView } from "../bindings/FlockView";
+import { lifetimeBars } from "./FlockCharts";
+import { expenseShares } from "./FlockQuickLog";
 import FlockDetailPage, { buildBatchLogEntries, eggLine, recentActivity } from "./FlockDetail";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -54,6 +57,7 @@ const emptyLogs: FlockLogs = {
   weightRecords: [],
   vaccinations: [],
   medications: [],
+  salesRecords: [],
 };
 
 const logs: FlockLogs = {
@@ -79,6 +83,37 @@ const logs: FlockLogs = {
     },
   ],
   medications: [],
+  salesRecords: [
+    { id: "s1", description: "Layers — Kofi", quantity: 3, unitPrice: 50, totalPrice: 150, logDate: "2026-12-08T00:00:00.000Z" },
+  ],
+};
+
+const finance: BatchFinance = {
+  initialInvestment: 230,
+  directExpenseTotal: 0,
+  allocatedExpenseTotal: 60,
+  generalPoolTotal: 394,
+  generalAllocatedTotal: 194,
+  consumptionAllocatedTotal: 0,
+  operatingExpenses: 254,
+  totalExpenses: 484,
+  totalRevenue: 150,
+  netProfit: -334,
+  headcountSharePct: 49.24,
+  financeMonthly: [],
+  financeSummary: [
+    { label: "Initial Investment", key: "initial", amount: 230 },
+    { label: "Operating", key: "operating", amount: 60 },
+    { label: "Feed & Med (by usage)", key: "consumption", amount: 0 },
+    { label: "General Share", key: "general", amount: 194 },
+    { label: "Revenue", key: "revenue", amount: 150 },
+  ],
+  expenseBreakdown: [
+    { id: "x1", date: "2026-12-07T00:00:00.000Z", category: "SALARY", description: "Wages", amount: 194, kind: "General", percentage: 49.24 },
+  ],
+  revenueBreakdown: [
+    { id: "s1", date: "2026-12-08T00:00:00.000Z", description: "Layers — Kofi", amount: 150, quantity: 3, kind: "Direct", percentage: null },
+  ],
 };
 
 function detail(over: Partial<FlockDetailView> = {}): FlockDetailView {
@@ -100,6 +135,11 @@ function detail(over: Partial<FlockDetailView> = {}): FlockDetailView {
     feedInventory: [],
     vaccineInventory: [],
     medicineInventory: [],
+    finance: null,
+    canEditFinance: false,
+    salesDaily: [],
+    initialCosts: { actual: 0, carriage: 0, other: [] },
+    allocationBatches: [],
     ...over,
   };
 }
@@ -113,7 +153,7 @@ async function open(view: FlockDetailView | null, canEditHealth = true) {
   invoke.mockImplementation(async (cmd: string) => (cmd === "flock_detail" ? view : { id: "new" }));
   const onBack = vi.fn();
   const onChanged = vi.fn();
-  render(<FlockDetailPage id="b1" canEditHealth={canEditHealth} onBack={onBack} onChanged={onChanged} />);
+  render(<FlockDetailPage id="b1" currency="GHS" canEditHealth={canEditHealth} onBack={onBack} onChanged={onChanged} />);
   if (view) await screen.findByRole("heading", { level: 1 });
   else await screen.findByText("This unit could not be found.");
   return { user: userEvent.setup(), onBack, onChanged };
@@ -233,6 +273,86 @@ describe("FlockDetailPage", () => {
     expect(within(screen.getByRole("region", { name: "Vaccinations" })).getByText("Pending")).toBeTruthy();
   });
 
+  it("shows the money to those who may see finance", async () => {
+    const { user } = await open(
+      detail({ logs, finance, initialCosts: { actual: 200, carriage: 25, other: [{ label: "Permit", amount: 5 }] } }),
+    );
+    expect(screen.getByText("GH₵230.00 initial · 49.24% general")).toBeTruthy();
+    expect(screen.getByText("In loss")).toBeTruthy();
+    const revenue = screen.getByRole("region", { name: "Revenue breakdown" });
+    expect(within(revenue).getByText(/3 units · Direct/)).toBeTruthy();
+    const costs = screen.getByRole("region", { name: "Expense breakdown" });
+    expect(within(costs).getByText(/^Salary · .* · General 49.24%$/)).toBeTruthy();
+    const initial = screen.getByRole("region", { name: "Initial investment" });
+    expect(within(initial).getByText("Permit")).toBeTruthy();
+    expect(within(initial).getByText("GH₵230.00")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Sales" })).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: /Logs history/ }));
+    const dialog = screen.getByRole("dialog", { name: "Batch logs history" });
+    expect(within(dialog).getByText(fullText("Showing 8 of 8 entries"))).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: /^Sales/ }));
+    expect(within(dialog).getByText("3 units @ GH₵50.00")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: /^Expenses/ }));
+    expect(within(dialog).getByText("SALARY · General · 49.24%")).toBeTruthy();
+  });
+
+  it("hides the money from everyone else", async () => {
+    const { user } = await open(detail({ logs: { ...logs, salesRecords: [] } }));
+    expect(screen.getByText("You need finance access to see revenue and expenses")).toBeTruthy();
+    expect(screen.queryByText("Net profit")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Revenue breakdown" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Quick log" })).queryByRole("button", { name: "Expense" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Logs history/ }));
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^Expenses/ })).toBeNull();
+  });
+
+  it("records a sale paid in full from the quick log", async () => {
+    const { user, onChanged } = await open(detail());
+    await user.click(within(screen.getByRole("region", { name: "Quick log" })).getByRole("button", { name: "Sale" }));
+    const dialog = screen.getByRole("dialog", { name: "Record a sale" });
+    await user.type(within(dialog).getByLabelText(/Birds sold/), "3");
+    await user.type(within(dialog).getByLabelText(/Price for one bird/), "50");
+    await user.type(within(dialog).getByLabelText(/Customer/), "Kofi");
+    expect(within(dialog).getByText("GH₵150.00")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Record sale" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
+    expect(invoke).toHaveBeenCalledWith("order_create", {
+      input: expect.objectContaining({
+        totalCashReceived: "150",
+        paymentMethod: "CASH",
+        items: [expect.objectContaining({ description: "Layers — Kofi", quantity: "3", unitPrice: "50", livestockId: "b1" })],
+      }),
+    });
+  });
+
+  it("shares an expense across all flocks by number of birds", async () => {
+    const flocks = [
+      { id: "b1", name: "Layers", currentCount: 100 },
+      { id: "b2", name: "Broilers", currentCount: 200 },
+    ];
+    const { user } = await open(detail({ finance, canEditFinance: true, allocationBatches: flocks }));
+    await user.click(within(screen.getByRole("region", { name: "Quick log" })).getByRole("button", { name: "Expense" }));
+    const dialog = screen.getByRole("dialog", { name: "Add an expense" });
+    expect(within(dialog).getByText("The full amount is charged to this flock.")).toBeTruthy();
+    await user.type(within(dialog).getByLabelText(/Amount/), "90");
+    await user.click(within(dialog).getByRole("radio", { name: "All flocks" }));
+    expect(within(dialog).getByText("GH₵30.00")).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Save expense" }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("expense_quick_log", {
+        input: expect.objectContaining({
+          amount: "90",
+          category: "FEED",
+          allocations: [
+            { batchId: "b1", percentage: "33.33" },
+            { batchId: "b2", percentage: "66.67" },
+          ],
+        }),
+      }),
+    );
+  });
+
   it("shows a missing unit", async () => {
     await open(null);
     expect(screen.getByText("Unit details")).toBeTruthy();
@@ -262,9 +382,23 @@ describe("log helpers", () => {
   });
 
   it("orders history newest first, then by id", () => {
-    const entries = buildBatchLogEntries(logs);
+    const entries = buildBatchLogEntries(logs, null, "GHS");
     expect(entries.map((e) => e.id)).toEqual(["vaccine-v1", "mortality-m2", "mortality-m1", "eggs-e1", "feed-f1", "weight-w1"]);
     expect(entries.find((e) => e.id === "weight-w1")?.detail).toBe("Average weight 1.24 kg");
     expect(entries.find((e) => e.id === "feed-f1")?.detail).toBe("2.5 bags consumed");
+  });
+
+  it("always shares exactly 100%", () => {
+    const flocks = ["a", "b", "c"].map((id) => ({ id, name: id, currentCount: 10 }));
+    expect(expenseShares("general", "a", flocks).map((s) => s.percentage)).toEqual(["33.33", "33.33", "33.34"]);
+    expect(expenseShares("direct", "a", flocks)).toEqual([{ batchId: "a", percentage: "100" }]);
+    expect(expenseShares("general", "a", [])).toEqual([{ batchId: "a", percentage: "100" }]);
+  });
+
+  it("uses a log scale only when the costs are far apart", () => {
+    expect(lifetimeBars(finance.financeSummary).logScale).toBe(false);
+    const wide = finance.financeSummary.map((p) => (p.key === "initial" ? { ...p, amount: 6000 } : p));
+    expect(lifetimeBars(wide).logScale).toBe(true);
+    expect(lifetimeBars(wide).bars.find((b) => b.key === "consumption")?.chartAmount).toBeNull();
   });
 });

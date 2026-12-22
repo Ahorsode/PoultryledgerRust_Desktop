@@ -292,3 +292,55 @@ pub fn sales_page(conn: &Connection, ctx: &AuthContext) -> Result<SalesPageView>
         can_record_payment: sale::sees_record_payment(ctx),
     })
 }
+
+/// A completed egg sale, for the eggs screen's Sales tab.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct EggSaleView {
+    pub id: String,
+    pub order_date: String,
+    pub customer_name: Option<String>,
+    /// The stock item's name.
+    pub product: String,
+    /// Eggs, giveaways included.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub quantity: i64,
+    /// Per egg.
+    pub unit_price: String,
+    pub total_price: String,
+    pub line_discount_amount: String,
+    pub line_discount_type: String,
+}
+
+/// `getEggSalesHistory`: the 100 newest.
+pub fn egg_sales(conn: &Connection, farm_id: &str) -> Result<Vec<EggSaleView>> {
+    let mut stmt = conn.prepare(
+        r#"SELECT i.id, o.order_date, c.name, s."itemName", i.description, i.quantity, i."unitPrice",
+                  i."totalPrice", i.line_discount_amount, i.line_discount_type
+           FROM order_items i
+           JOIN orders o ON o.id = i."orderId"
+           JOIN inventory s ON s.id = i."inventoryId"
+           LEFT JOIN customers c ON c.id = o."customerId"
+           WHERE o."farmId" = ?1 AND o.status = 'COMPLETED' AND o.is_deleted = 0
+             AND s.category = 'EGGS' AND s.is_deleted = 0
+           ORDER BY o.order_date DESC, i.rowid DESC LIMIT 100"#,
+    )?;
+    let rows = stmt
+        .query_map([farm_id], |r| {
+            let item: String = r.get(3)?;
+            Ok(EggSaleView {
+                id: r.get(0)?,
+                order_date: r.get(1)?,
+                customer_name: r.get(2)?,
+                product: if item.is_empty() { r.get(4)? } else { item },
+                quantity: r.get(5)?,
+                unit_price: text(r.get(6)?),
+                total_price: text(r.get(7)?),
+                line_discount_amount: text(r.get(8)?),
+                line_discount_type: r.get(9)?,
+            })
+        })?
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(rows)
+}

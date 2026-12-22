@@ -4,6 +4,8 @@
 //! The web app (`poultry-pms`) is the source of truth for every rule here.
 
 pub mod access;
+pub mod batch_consumption;
+pub mod batch_finance;
 pub mod eggs;
 pub mod error;
 pub mod feed;

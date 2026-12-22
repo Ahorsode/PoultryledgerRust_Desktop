@@ -1,21 +1,22 @@
 // Port of poultry-pms src/app/dashboard/eggs (page.tsx, EggsView.tsx,
-// EggActions.tsx and the production half of EggProductionHistoryPanel.tsx).
-// Not yet here: the Sales tab (sales come in P4), the CSV / PDF downloads,
-// "Egg analytics" and the "Open batch" link (flock detail page).
+// EggActions.tsx and EggProductionHistoryPanel.tsx). Not yet here: the
+// CSV / PDF downloads and "Egg analytics".
 
 import { useMemo, useState } from "react";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import type { EggLogView } from "../bindings/EggLogView";
+import type { EggSaleView } from "../bindings/EggSaleView";
 import type { EggSettingsView } from "../bindings/EggSettingsView";
 import type { FlockView } from "../bindings/FlockView";
 import { api, errorMessage } from "../lib/commands";
-import { cn, formatCount, formatShortDate } from "../lib/format";
+import { cn, formatCount, formatCurrency, formatDate, formatShortDate } from "../lib/format";
 import { g } from "../lib/graphite";
 import { DeleteConfirmationDialog, Dialog, QUICK_ICON, quickButtonClass } from "../components/ui";
 import { useToast } from "../components/toast";
 import { EggForm } from "./EggForm";
 
 type StockFilter = "active" | "sold_out" | "all";
+type PanelTab = "production" | "sales";
 
 const usableEggs = (log: EggLogView) => Math.max(0, log.eggsCollected - Number(log.unusableCount || 0));
 const soldEggs = (log: EggLogView) => Math.max(0, usableEggs(log) - Number(log.eggsRemaining || 0));
@@ -50,15 +51,24 @@ export function collectionTotals(logs: EggLogView[], now = new Date()) {
 export default function EggsPage({
   flocks,
   logs,
+  sales,
   settings,
+  currency,
   canEdit,
   onChanged,
+  onOpenFlock,
+  onOpenSales,
 }: {
   flocks: FlockView[];
   logs: EggLogView[];
+  /** Completed egg sales, newest first. */
+  sales: EggSaleView[];
   settings: EggSettingsView;
+  currency: string;
   canEdit: boolean;
   onChanged: () => void;
+  onOpenFlock: (id: string) => void;
+  onOpenSales: () => void;
 }) {
   const { eggsPerCrate } = settings;
   const layerBatches = flocks.filter((b) => b.type === "POULTRY_LAYER" && b.status === "active");
@@ -145,7 +155,17 @@ export default function EggsPage({
         </section>
       </div>
 
-      <EggHistory logs={logs} layerBatches={layerBatches} settings={settings} canEdit={canEdit} onChanged={onChanged} />
+      <EggHistory
+        logs={logs}
+        sales={sales}
+        layerBatches={layerBatches}
+        settings={settings}
+        currency={currency}
+        canEdit={canEdit}
+        onChanged={onChanged}
+        onOpenFlock={onOpenFlock}
+        onOpenSales={onOpenSales}
+      />
 
       <Dialog isOpen={logFor !== null} onOpenChange={(open) => !open && setLogFor(null)} title="Log egg production">
         {logFor !== null && (
@@ -186,20 +206,29 @@ function EggTray({ filled, size }: { filled: number; size: number }) {
   );
 }
 
-function EggHistory({
+export function EggHistory({
   logs,
+  sales,
   layerBatches,
   settings,
+  currency,
   canEdit,
   onChanged,
+  onOpenFlock,
+  onOpenSales,
 }: {
   logs: EggLogView[];
+  sales: EggSaleView[];
   layerBatches: FlockView[];
   settings: EggSettingsView;
+  currency: string;
   canEdit: boolean;
   onChanged: () => void;
+  onOpenFlock: (id: string) => void;
+  onOpenSales: () => void;
 }) {
   const { eggsPerCrate } = settings;
+  const [tab, setTab] = useState<PanelTab>("production");
   const [stockFilter, setStockFilter] = useState<StockFilter>("active");
 
   const filteredLogs = useMemo(
@@ -229,9 +258,36 @@ function EggHistory({
   return (
     <section className={`${g.card} flex flex-col overflow-hidden`}>
       <div className={`space-y-4 border-b ${g.hairline} px-5 py-4`}>
-        <div>
-          <h2 className={g.sectionTitle}>Egg stock and history</h2>
-          <p className={`mt-1 text-sm ${g.secondary}`}>The oldest collections sell first</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className={g.sectionTitle}>Egg stock and history</h2>
+            <p className={`mt-1 text-sm ${g.secondary}`}>The oldest collections sell first</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div role="tablist" aria-label="History" className={g.segmented}>
+              {(
+                [
+                  ["production", "Production"],
+                  ["sales", "Sales"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === value}
+                  onClick={() => setTab(value)}
+                  className={cn(g.segment, tab === value ? g.segmentOn : g.segmentOff)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={onOpenSales} className={g.buttonQuiet}>
+              Sales page
+              <ArrowUpRight className="h-4 w-4" strokeWidth={1.5} />
+            </button>
+          </div>
         </div>
 
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -252,29 +308,33 @@ function EggHistory({
           ))}
         </dl>
 
-        <div role="radiogroup" aria-label="Stock filter" className={`${g.segmented} w-fit`}>
-          {(
-            [
-              ["active", "In stock"],
-              ["sold_out", "Sold out"],
-              ["all", "All logs"],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={stockFilter === value}
-              onClick={() => setStockFilter(value)}
-              className={cn(g.segment, stockFilter === value ? g.segmentOn : g.segmentOff)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {tab === "production" ? (
+          <div role="radiogroup" aria-label="Stock filter" className={`${g.segmented} w-fit`}>
+            {(
+              [
+                ["active", "In stock"],
+                ["sold_out", "Sold out"],
+                ["all", "All logs"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={stockFilter === value}
+                onClick={() => setStockFilter(value)}
+                className={cn(g.segment, stockFilter === value ? g.segmentOn : g.segmentOff)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
-      {filteredLogs.length === 0 ? (
+      {tab === "sales" ? (
+        <EggSalesTable sales={sales} eggsPerCrate={eggsPerCrate} currency={currency} />
+      ) : filteredLogs.length === 0 ? (
         <p className={`px-5 py-12 text-center text-sm ${g.secondary}`}>No collections match this filter</p>
       ) : (
         <div className="overflow-x-auto">
@@ -298,6 +358,7 @@ function EggHistory({
                   log={log}
                   label={log.batchName || `Livestock ${index + 1}`}
                   eggsPerCrate={eggsPerCrate}
+                  onOpen={onOpenFlock}
                   actions={
                     canEdit ? (
                       <EggLogActions log={log} batches={layerBatches} settings={settings} onChanged={onChanged} />
@@ -317,11 +378,13 @@ function EggLogRow({
   log,
   label,
   eggsPerCrate,
+  onOpen,
   actions,
 }: {
   log: EggLogView;
   label: string;
   eggsPerCrate: number;
+  onOpen: (id: string) => void;
   actions: React.ReactNode;
 }) {
   const remaining = Number(log.eggsRemaining || 0);
@@ -329,7 +392,16 @@ function EggLogRow({
   const inStock = pct(remaining, usableEggs(log));
   const unusable = Number(log.unusableCount || 0);
   return (
-    <tr className="transition-colors duration-150 hover:bg-fg/[0.04]">
+    <tr
+      onDoubleClick={(e) => {
+        const target = e.target as HTMLElement;
+        if (!log.batchId || !e.currentTarget.contains(target)) return;
+        if (target.closest('button, a, input, select, textarea, [role="dialog"]')) return;
+        onOpen(log.batchId);
+      }}
+      title={log.batchId ? "Double-click to open the batch" : undefined}
+      className="cursor-pointer select-none transition-colors duration-150 hover:bg-fg/[0.04]"
+    >
       <td className="max-w-[240px] px-5 py-4 align-top">
         <p className={`truncate text-base font-semibold ${g.text}`}>{label}</p>
         <p className={`mt-0.5 font-mono text-sm font-medium tabular-nums ${g.muted}`}>{formatShortDate(log.logDate)}</p>
@@ -431,6 +503,70 @@ function EggLogActions({
         itemName={`Egg collection log (${new Date(log.logDate).toLocaleDateString()})`}
         isLoading={busy}
       />
+    </div>
+  );
+}
+
+/** Free eggs in a sale: only the "free items" kind of discount gives any. */
+function giveawayEggs(row: EggSaleView) {
+  const unitPrice = Number(row.unitPrice);
+  const discount = Number(row.lineDiscountAmount || 0);
+  if (row.lineDiscountType !== "item" || unitPrice <= 0 || discount <= 0) return 0;
+  return Math.max(0, Math.round(discount / unitPrice));
+}
+
+export const giveawayCrates = (row: EggSaleView, eggsPerCrate: number) =>
+  Math.max(0, Math.round(giveawayEggs(row) / (eggsPerCrate > 0 ? eggsPerCrate : 30)));
+
+export const paidEggs = (row: EggSaleView) => Math.max(0, Math.max(0, Math.floor(row.quantity || 0)) - giveawayEggs(row));
+
+const th = "px-4 py-3 text-left text-xs font-normal text-fg-3 whitespace-nowrap";
+const thNum = "px-4 py-3 text-right text-xs font-normal text-fg-3 whitespace-nowrap";
+const td = "px-4 py-3 whitespace-nowrap text-sm text-fg-2";
+const tdNum = "px-4 py-3 whitespace-nowrap text-right text-sm tabular-nums text-fg";
+
+export function EggSalesTable({ sales, eggsPerCrate, currency }: { sales: EggSaleView[]; eggsPerCrate: number; currency: string }) {
+  return (
+    <div className="overflow-auto">
+      <table className="w-full min-w-[960px]">
+        <thead className={`border-b ${g.hairline}`}>
+          <tr>
+            <th className={th}>Date</th>
+            <th className={th}>Customer</th>
+            <th className={th}>Product</th>
+            <th className={thNum}>Quantity</th>
+            <th className={thNum}>Giveaway</th>
+            <th className={thNum}>Unit price</th>
+            <th className={thNum}>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {sales.length === 0 ? (
+            <tr>
+              <td colSpan={7} className={`px-4 py-12 text-center text-sm ${g.secondary}`}>
+                No completed egg sales yet
+              </td>
+            </tr>
+          ) : (
+            sales.map((row) => {
+              const free = giveawayCrates(row, eggsPerCrate);
+              return (
+                <tr key={row.id} className="border-b border-fg/[0.06] transition-colors duration-150 hover:bg-fg/[0.03]">
+                  <td className={`${td} font-mono text-xs tabular-nums`}>{formatDate(row.orderDate)}</td>
+                  <td className={`${td} font-medium text-fg`}>{row.customerName || "Walk-in customer"}</td>
+                  <td className={td}>{row.product}</td>
+                  <td className={tdNum}>{formatCratesAndEggs(paidEggs(row), eggsPerCrate)}</td>
+                  <td className={free > 0 ? tdNum : `${tdNum} text-fg-3`}>
+                    {free > 0 ? `${free} ${free === 1 ? "crate" : "crates"}` : "–"}
+                  </td>
+                  <td className={tdNum}>{formatCurrency(row.unitPrice, currency)}</td>
+                  <td className={`${tdNum} font-medium`}>{formatCurrency(row.totalPrice, currency)}</td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
     </div>
   );
 }

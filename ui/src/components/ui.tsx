@@ -219,7 +219,7 @@ export function Segmented<T extends string>({
   disabled,
 }: {
   label: string;
-  hint?: string;
+  hint?: ReactNode;
   value: T;
   onChange: (value: T) => void;
   options: Array<{ label: string; value: T; icon?: ReactNode }>;

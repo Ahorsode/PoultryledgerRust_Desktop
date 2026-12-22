@@ -20,4 +20,4 @@ ts-rs = { version = "12.0.1", optional = true }
 
 [features]
 # Exports view structs as TypeScript (ts-rs) for the desktop UI.
-ts = ["dep:ts-rs"]
+ts = ["dep:ts-rs", "pl-domain/ts"]

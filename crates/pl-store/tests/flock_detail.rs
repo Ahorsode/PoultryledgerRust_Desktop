@@ -11,9 +11,14 @@ use pl_domain::money::Quantity;
 use pl_domain::mortality::{HealthEventArgs, HealthEventType};
 use pl_domain::weight::{WeightLogArgs, LOG_FAILED};
 use pl_domain::Mutation;
-use pl_store::detail::flock_detail;
+use pl_store::detail::{flock_detail, DetailAccess};
 use pl_store::{context, profile, Store};
 
+const HEALTH: DetailAccess = DetailAccess {
+    edit_health: true,
+    view_finance: false,
+    edit_finance: false,
+};
 const AT: &str = "2026-12-21T09:00:00.000Z";
 const NOW: &str = "2026-12-21T12:00:00.000Z";
 
@@ -117,9 +122,15 @@ fn weighings_are_kept_to_three_decimals() {
     store
         .run_mutation(&ctx, weigh("w1", "1.23456", "2026-12-10"))
         .unwrap();
-    let d = flock_detail(store.conn(), &ctx.farm_id, "b1", NOW, false)
-        .unwrap()
-        .unwrap();
+    let d = flock_detail(
+        store.conn(),
+        &ctx.farm_id,
+        "b1",
+        NOW,
+        DetailAccess::default(),
+    )
+    .unwrap()
+    .unwrap();
     assert_eq!(d.logs.weight_records[0].average_weight, "1.235");
     assert_eq!(
         d.logs.weight_records[0].log_date,
@@ -173,7 +184,7 @@ fn metrics_and_series_follow_the_web() {
         )
         .unwrap();
 
-    let d = flock_detail(store.conn(), &ctx.farm_id, "b1", NOW, true)
+    let d = flock_detail(store.conn(), &ctx.farm_id, "b1", NOW, HEALTH)
         .unwrap()
         .unwrap();
     let m = &d.metrics;
@@ -216,7 +227,7 @@ fn metrics_and_series_follow_the_web() {
 fn an_unknown_flock_has_no_page() {
     let (store, ctx) = setup();
     assert!(
-        flock_detail(store.conn(), &ctx.farm_id, "ghost", NOW, false)
+        flock_detail(store.conn(), &ctx.farm_id, "ghost", NOW, HEALTH)
             .unwrap()
             .is_none()
     );

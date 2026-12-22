@@ -1,8 +1,10 @@
 # Progress
 
-## Current phase: P4 – Commerce and finance (offline)
+## Current phase: P5 – Dashboard, analytics and reports (next)
 
-### Done in P4 so far
+## P4 – Commerce and finance (offline, done)
+
+### Done in P4
 - Schema v7: `customers`, `suppliers`, `orders`, `order_items`, `expenses`, `expense_allocations`, with the
   Postgres names. `orders.invoice_number` stays empty offline; the server's sequence assigns it.
 - Customers and suppliers: `customer.create` (no permission check, as on the web) and `supplier.create`
@@ -33,8 +35,21 @@
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`. Nothing was saved that way, so
   recording a sale, saving an invoice and opening WhatsApp have been tested only by the automated tests.
 
-### Next in P4
-The flock page's money parts and the eggs screen's Sales tab.
+- The flock page's money: `pl-domain::batch_finance` and `batch_consumption` port the web's
+  `computeBatchFinance`, `farm revenue by batch` and feed / medicine cost sharing. The figures are floats
+  rounded at the same steps as the web (only stored money is decimal), and one worked example was run
+  through the web's own TypeScript and gave identical totals, months and shares. The page shows revenue,
+  expenses and profit, both charts, the breakdowns, the initial investment, the Sale and Expense quick logs
+  (`order.create`, `expense.create`) and the Sales / Expenses history. Rust sends no revenue, expense or
+  profit figures to people without finance access.
+- Eggs: the Sales tab (100 newest completed egg sales), the "Sales page" link and double-click to the flock.
+- Adding a flock now goes on to "What did this flock cost?" (`batch.financials`), as on the web.
+- The flock page and the Sales tab were looked at in the built app, with sample figures put into the window
+  only (nothing saved); the cost dialog is covered by a UI test only.
+
+### Next (P5)
+Dashboard, flock / egg / sales analytics (with `/dashboard/sales/[id]`), comparison, and the reports with
+their CSV / PDF downloads.
 
 ## P3 – Daily operations (offline, done)
 
@@ -59,7 +74,7 @@ The flock page's money parts and the eggs screen's Sales tab.
   `health_event.log` takes an optional log date for the page's quick log. The page (`flock_detail` view)
   reads the unit and every log against it, works out age, FCR, mortality rate and the daily egg and
   death series in Rust, and lists the feed for the quick log. Livestock rows open it (Manage button or
-  double-click) and so does "Explore" on the mortality history. Finance parts wait for P4.
+  double-click) and so does "Explore" on the mortality history. The finance parts came with P4.
 - Climate: the web route only redirects to Houses, which shows no climate readings; nothing to port.
 - Eggs, feed, health and the flock page were opened in a debug build during P4 and display correctly;
   saving from them is covered by Rust and UI tests only.
@@ -199,6 +214,17 @@ option that changes neither the web app nor the live database: the offline core.
 - **The payment dialog starts at the sale's full total**, even after a part payment.
 - **Every invoice says "Amount Paid" with the full total**, also for sales on credit, and always shows 15%
   tax as included. The desktop prints the same.
+- **The flock page shows buying costs to everyone.** "Initial investment" is sent and shown to people
+  without finance access, while every other money figure is hidden. The desktop copies this.
+- **Deleted egg sales still count as flock revenue**: the shares of an order's eggs are read without
+  checking that the order was deleted. The desktop copies this.
+- **Sales with no active flock are shared among the active ones.** That includes sales of flocks since
+  sold out or closed: their money moves to the other flocks by head count, dated today, and the closed
+  flock's own page shows no revenue. The desktop copies this.
+- **Two stock items with the same name** share one usage record on the flock page (the later one wins), so
+  feed or medicine costs can land on the wrong purchase. The desktop copies this.
+- **The quick Sale's customer name is only text** in the item's description; no customer is linked.
+  The desktop copies this.
 - **Server side of sync.** The owner said this project builds only the desktop app and uses the web app
   (`poultry-pms`) as the blueprint, so the web repo is not being changed. The prompt's P1 (migrations,
   `/api/desktop/*` endpoints, Ed25519 license blob) lives in the web app. Options: (a) allow those additive

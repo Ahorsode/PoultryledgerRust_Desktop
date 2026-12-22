@@ -2,7 +2,12 @@
 import type { EggEntry } from "./EggEntry";
 import type { FeedLogEntry } from "./FeedLogEntry";
 import type { MortalityEntry } from "./MortalityEntry";
+import type { SaleEntry } from "./SaleEntry";
 import type { ScheduleView } from "./ScheduleView";
 import type { WeightEntry } from "./WeightEntry";
 
-export type FlockLogs = { feedingLogs: Array<FeedLogEntry>, mortalityRecords: Array<MortalityEntry>, eggProduction: Array<EggEntry>, weightRecords: Array<WeightEntry>, vaccinations: Array<ScheduleView>, medications: Array<ScheduleView>, };
+export type FlockLogs = { feedingLogs: Array<FeedLogEntry>, mortalityRecords: Array<MortalityEntry>, eggProduction: Array<EggEntry>, weightRecords: Array<WeightEntry>, vaccinations: Array<ScheduleView>, medications: Array<ScheduleView>, 
+/**
+ * Empty for those who may not see finance.
+ */
+salesRecords: Array<SaleEntry>, };

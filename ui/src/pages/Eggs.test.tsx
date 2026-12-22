@@ -3,11 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { EggLogView } from "../bindings/EggLogView";
+import type { EggSaleView } from "../bindings/EggSaleView";
 import type { EggSettingsView } from "../bindings/EggSettingsView";
 import type { FlockView } from "../bindings/FlockView";
 import { ToastProvider } from "../components/toast";
 import { EggForm } from "./EggForm";
-import { collectionTotals, formatCratesAndEggs } from "./Eggs";
+import { EggHistory, collectionTotals, formatCratesAndEggs, giveawayCrates, paidEggs } from "./Eggs";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -104,5 +105,67 @@ describe("egg totals", () => {
     const at = (d: Date) => ({ logDate: d.toISOString(), eggsCollected: 10 }) as EggLogView;
     const logs = [at(new Date(2026, 11, 21, 6)), at(new Date(2026, 11, 18)), at(new Date(2026, 11, 1))];
     expect(collectionTotals(logs, now)).toEqual({ todayTotal: 10, weekTotal: 20 });
+  });
+});
+
+describe("Sales tab", () => {
+  // Three crates left the stock, one of them free: 90 eggs at 1.50, 45 off.
+  const sale: EggSaleView = {
+    id: "s1",
+    orderDate: "2026-12-21T16:30:00.000Z",
+    customerName: null,
+    product: "Eggs (Unsorted)",
+    quantity: 90,
+    unitPrice: "1.5",
+    totalPrice: "90",
+    lineDiscountAmount: "45",
+    lineDiscountType: "item",
+  };
+
+  it("counts paid and free crates apart", () => {
+    expect(paidEggs(sale)).toBe(60);
+    expect(giveawayCrates(sale, 30)).toBe(1);
+    expect(giveawayCrates({ ...sale, lineDiscountType: "flat" }, 30)).toBe(0);
+    expect(paidEggs({ ...sale, lineDiscountType: "flat" })).toBe(90);
+  });
+
+  async function open(sales: EggSaleView[]) {
+    const onOpenSales = vi.fn();
+    const onOpenFlock = vi.fn();
+    const log = { id: "e1", batchId: "b1", batchName: "Layers A", logDate: "2026-12-20T00:00:00.000Z", eggsCollected: 60, eggsRemaining: 30, unusableCount: 0 } as EggLogView;
+    render(
+      <ToastProvider>
+        <EggHistory
+          logs={[log]}
+          sales={sales}
+          layerBatches={[layers]}
+          settings={settings}
+          currency="GHS"
+          canEdit={false}
+          onChanged={() => {}}
+          onOpenFlock={onOpenFlock}
+          onOpenSales={onOpenSales}
+        />
+      </ToastProvider>,
+    );
+    return { user: userEvent.setup(), onOpenSales, onOpenFlock };
+  }
+
+  it("lists completed egg sales and links to the sales page", async () => {
+    const { user, onOpenSales, onOpenFlock } = await open([sale]);
+    await user.dblClick(screen.getByText("Layers A"));
+    expect(onOpenFlock).toHaveBeenCalledWith("b1");
+    await user.click(screen.getByRole("tab", { name: "Sales" }));
+    expect(screen.queryByRole("radiogroup", { name: "Stock filter" })).toBeNull();
+    const cells = screen.getAllByRole("cell").map((c) => c.textContent);
+    expect(cells.slice(1)).toEqual(["Walk-in customer", "Eggs (Unsorted)", "2 crates", "1 crate", "GH₵1.50", "GH₵90.00"]);
+    await user.click(screen.getByRole("button", { name: "Sales page" }));
+    expect(onOpenSales).toHaveBeenCalledOnce();
+  });
+
+  it("says when nothing has sold", async () => {
+    const { user } = await open([]);
+    await user.click(screen.getByRole("tab", { name: "Sales" }));
+    expect(screen.getByText("No completed egg sales yet")).toBeTruthy();
   });
 });

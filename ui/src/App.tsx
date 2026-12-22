@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Activity, Banknote, Bird, CloudOff, Egg, HeartPulse, Home, LayoutDashboard, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
+import type { EggSaleView } from "./bindings/EggSaleView";
 import type { EggLogView } from "./bindings/EggLogView";
 import type { EggSettingsView } from "./bindings/EggSettingsView";
 import type { FeedData } from "./bindings/FeedData";
@@ -111,6 +112,7 @@ type Data = {
   rooms: IsolationRoomView[];
   eggSettings: EggSettingsView;
   eggs: EggLogView[];
+  eggSales: EggSaleView[];
   feed: FeedData;
   health: HealthData;
   customers: PartnerStatView[];
@@ -163,7 +165,7 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health, customers, suppliers, finance] =
+      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, eggSales, feed, health, customers, suppliers, finance] =
         await Promise.all([
         api.appInfo(),
         api.session(),
@@ -176,6 +178,7 @@ export default function App() {
         api.isolationRoomsList(),
         api.eggSettings(),
         api.eggList(),
+        api.eggSales(),
         api.feedData(),
         api.healthData(),
         api.partnersList("CUSTOMER"),
@@ -194,6 +197,7 @@ export default function App() {
         rooms,
         eggSettings,
         eggs,
+        eggSales,
         feed,
         health,
         customers,
@@ -288,6 +292,7 @@ export default function App() {
                 key={flockId}
                 id={flockId}
                 eggsPerCrate={data.eggSettings.eggsPerCrate}
+                currency={currency}
                 canEditHealth={session.canEditHealth}
                 onBack={() => setFlockId(null)}
                 onChanged={load}
@@ -301,6 +306,7 @@ export default function App() {
                 rooms={data.rooms}
                 canEdit={session.canEditFlocks}
                 canManageHouses={session.canManageHouses}
+                currency={currency}
                 onChanged={load}
                 onOpen={setFlockId}
                 onSell={(id) => {
@@ -312,6 +318,13 @@ export default function App() {
               <EggsPage
                 flocks={data.flocks}
                 logs={data.eggs}
+                sales={data.eggSales}
+                currency={currency}
+                onOpenFlock={(id) => {
+                  setFlockId(id);
+                  setPage("flocks");
+                }}
+                onOpenSales={() => setPage("sales")}
                 settings={data.eggSettings}
                 canEdit={session.canEditEggs}
                 onChanged={load}

@@ -1,17 +1,31 @@
 // Port of poultry-pms src/app/dashboard/flocks/[id]/FlockQuickLog.tsx: record
-// a weight, feeding, eggs or deaths straight from a flock's page. Sale and
-// expense come with P4 (sales and finance).
+// a weight, feeding, eggs, deaths, a sale or an expense from a flock's page.
 
 import { useState } from "react";
 import type { ElementType, ReactNode } from "react";
-import { Egg, Scale, Skull, Wheat } from "lucide-react";
+import { Banknote, Egg, Scale, Skull, Truck, Wheat } from "lucide-react";
+import type { AllocationFlockView } from "../bindings/AllocationFlockView";
+import type { AllocationShare } from "../bindings/AllocationShare";
 import type { FeedOption } from "../bindings/FeedOption";
 import { api, errorMessage } from "../lib/commands";
-import { cn } from "../lib/format";
-import { Button, Dialog, FormActions, FormError, FormSection, Input, Segmented, Select } from "../components/ui";
+import { cn, formatCurrency } from "../lib/format";
+import {
+  Button,
+  Dialog,
+  FormActions,
+  FormError,
+  FormRow,
+  FormSection,
+  FormSummary,
+  FormSummaryRow,
+  Input,
+  SearchSelect,
+  Segmented,
+  Select,
+} from "../components/ui";
 import { flockButtonClass, tone } from "./flock-ui";
 
-type LogKind = "weight" | "feed" | "eggs" | "mortality";
+type LogKind = "weight" | "feed" | "eggs" | "mortality" | "sale" | "expense";
 
 export const MORTALITY_CATEGORIES = [
   { label: "Disease", value: "Disease" },
@@ -22,11 +36,24 @@ export const MORTALITY_CATEGORIES = [
   { label: "Unknown", value: "Unknown" },
 ];
 
+const EXPENSE_CATEGORIES = [
+  { label: "Feed", value: "FEED" },
+  { label: "Medicine", value: "MEDICATION" },
+  { label: "Equipment", value: "EQUIPMENT" },
+  { label: "Utilities", value: "UTILITIES" },
+  { label: "Wages", value: "SALARY" },
+  { label: "Maintenance", value: "MAINTENANCE" },
+  { label: "Transport", value: "TRANSPORT" },
+  { label: "Other", value: "OTHER" },
+];
+
 const TITLES: Record<LogKind, string> = {
   weight: "Record weight",
   feed: "Record feeding",
   eggs: "Record eggs",
   mortality: "Record deaths or sick birds",
+  sale: "Record a sale",
+  expense: "Add an expense",
 };
 
 function today() {
@@ -36,14 +63,22 @@ function today() {
 export function FlockQuickLog({
   batchId,
   batchName,
+  currentCount,
   isLayer,
   feedInventory,
+  allocationBatches,
+  canEditFinance,
+  currency,
   onChanged,
 }: {
   batchId: string;
   batchName: string;
+  currentCount: number;
   isLayer: boolean;
   feedInventory: FeedOption[];
+  allocationBatches: AllocationFlockView[];
+  canEditFinance: boolean;
+  currency: string;
   onChanged: () => void;
 }) {
   const [active, setActive] = useState<LogKind | null>(null);
@@ -54,6 +89,8 @@ export function FlockQuickLog({
     { kind: "feed", label: "Feed", icon: Wheat, show: true },
     { kind: "eggs", label: "Eggs", icon: Egg, show: isLayer },
     { kind: "mortality", label: "Deaths / sick", icon: Skull, show: true },
+    { kind: "sale", label: "Sale", icon: Truck, show: true },
+    { kind: "expense", label: "Expense", icon: Banknote, show: canEditFinance },
   ];
 
   const done = () => setActive(null);
@@ -89,6 +126,8 @@ export function FlockQuickLog({
         {active === "feed" ? <FeedForm {...props} feedInventory={feedInventory} /> : null}
         {active === "eggs" ? <EggsForm {...props} /> : null}
         {active === "mortality" ? <MortalityForm {...props} /> : null}
+        {active === "sale" ? <SaleForm {...props} batchName={batchName} currentCount={currentCount} currency={currency} /> : null}
+        {active === "expense" ? <ExpenseForm {...props} allocationBatches={allocationBatches} currency={currency} /> : null}
       </Dialog>
     </section>
   );
@@ -125,13 +164,23 @@ function useSubmit({ onDone, onSaved, onBusy }: FormProps) {
 }
 
 /** Cancel on the left, the green save button on the right. */
-function QuickLogActions({ onCancel, isPending, label }: { onCancel: () => void; isPending: boolean; label: string }) {
+function QuickLogActions({
+  onCancel,
+  isPending,
+  label,
+  loadingText = "Saving",
+}: {
+  onCancel: () => void;
+  isPending: boolean;
+  label: string;
+  loadingText?: string;
+}) {
   return (
     <FormActions>
       <Button variant="outline" onClick={onCancel} disabled={isPending}>
         Cancel
       </Button>
-      <Button type="submit" variant="accent" isLoading={isPending} loadingText="Saving">
+      <Button type="submit" variant="accent" isLoading={isPending} loadingText={loadingText}>
         {label}
       </Button>
     </FormActions>
@@ -208,11 +257,13 @@ function FeedForm(props: FormProps & { feedInventory: FeedOption[] }) {
       }}
     >
       <FormError>{error}</FormError>
-      <Select
+      <SearchSelect
         label="Feed"
         value={feedTypeId}
-        onChange={(e) => setFeedTypeId(e.target.value)}
-        options={feedInventory.map((f) => ({ label: `${f.itemName} — ${Number(f.stockLevel)} ${f.unit} in stock`, value: f.id }))}
+        onChange={setFeedTypeId}
+        options={feedInventory.map((f) => ({ label: f.itemName, description: `${Number(f.stockLevel)} ${f.unit} in stock`, value: f.id }))}
+        searchPlaceholder="Search feed"
+        emptyText="No feed matches"
       />
       <Input
         label="Bags used"
@@ -335,6 +386,192 @@ function MortalityForm(props: FormProps) {
         <Input label="Notes" optional value={reason} onChange={(e) => setReason(e.target.value)} disabled={isPending} />
       </FormSection>
       <QuickLogActions onCancel={props.onDone} isPending={isPending} label="Save" />
+    </QuickForm>
+  );
+}
+
+function SaleForm(props: FormProps & { batchName: string; currentCount: number; currency: string }) {
+  const { batchId, batchName, currentCount, currency } = props;
+  const { isPending, error, run } = useSubmit(props);
+  const [quantity, setQuantity] = useState("");
+  const [unitPrice, setUnitPrice] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [orderDate, setOrderDate] = useState(() => new Date().toISOString().slice(0, 16));
+
+  const total = (Number(quantity) || 0) * (Number(unitPrice) || 0);
+
+  return (
+    <QuickForm
+      onSubmit={() => {
+        if (!quantity || !unitPrice) return;
+        void run(() =>
+          api.orderCreate({
+            discountAmount: "0",
+            totalCashReceived: String(total),
+            orderDate,
+            paymentMethod: "CASH",
+            paymentReference: "",
+            paymentAccountName: "",
+            currency,
+            items: [
+              {
+                // The typed name only goes in the description, as on the web.
+                description: customer ? `${batchName} — ${customer}` : `${batchName} livestock sale`,
+                quantity: String(Number(quantity)),
+                unitPrice: String(Number(unitPrice)),
+                livestockId: batchId,
+                lineDiscountAmount: "0",
+                lineDiscountType: "flat",
+              },
+            ],
+          }),
+        );
+      }}
+    >
+      <FormError>{error}</FormError>
+      <FormRow>
+        <Input
+          label="Birds sold"
+          type="number"
+          unit="birds"
+          hint={`${currentCount.toLocaleString()} in this flock`}
+          value={quantity}
+          onChange={(e) => setQuantity(e.target.value)}
+          required
+          disabled={isPending}
+          max={currentCount}
+        />
+        <Input
+          label="Price for one bird"
+          type="number"
+          step="0.01"
+          unit={currency}
+          value={unitPrice}
+          onChange={(e) => setUnitPrice(e.target.value)}
+          required
+          disabled={isPending}
+        />
+      </FormRow>
+      <FormSummary>
+        <FormSummaryRow label="Total" value={formatCurrency(total, currency)} strong />
+      </FormSummary>
+      <Input
+        label="Customer"
+        optional
+        placeholder="e.g. Kofi Mensah"
+        value={customer}
+        onChange={(e) => setCustomer(e.target.value)}
+        disabled={isPending}
+      />
+      <Input
+        label="Date and time of sale"
+        type="datetime-local"
+        value={orderDate}
+        onChange={(e) => setOrderDate(e.target.value)}
+        required
+        disabled={isPending}
+      />
+      <QuickLogActions onCancel={props.onDone} isPending={isPending} label="Record sale" loadingText="Saving sale" />
+    </QuickForm>
+  );
+}
+
+/** "All flocks" splits by head count; the last flock takes what is left of 100%. */
+export function expenseShares(mode: "direct" | "general", batchId: string, flocks: AllocationFlockView[]): AllocationShare[] {
+  const totalHead = flocks.reduce((s, b) => s + (b.currentCount || 0), 0);
+  if (mode === "direct" || totalHead <= 0 || flocks.length === 0) return [{ batchId, percentage: "100" }];
+  const raw = flocks.map((b) => Math.round(((b.currentCount || 0) / totalHead) * 10000) / 100);
+  const sum = raw.reduce((s, p) => s + p, 0);
+  raw[raw.length - 1] = Math.round((raw[raw.length - 1] + (100 - sum)) * 100) / 100;
+  return flocks.map((b, i) => ({ batchId: b.id, percentage: String(raw[i]) }));
+}
+
+function ExpenseForm(props: FormProps & { allocationBatches: AllocationFlockView[]; currency: string }) {
+  const { batchId, allocationBatches, currency } = props;
+  const { isPending, error, run } = useSubmit(props);
+  const [amount, setAmount] = useState("");
+  const [category, setCategory] = useState(EXPENSE_CATEGORIES[0].value);
+  const [description, setDescription] = useState("");
+  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 16));
+  const [mode, setMode] = useState<"direct" | "general">("direct");
+
+  const totalHead = allocationBatches.reduce((s, b) => s + (b.currentCount || 0), 0);
+  const thisBatch = allocationBatches.find((b) => b.id === batchId);
+  const thisShare = totalHead > 0 && thisBatch ? (thisBatch.currentCount / totalHead) * 100 : 0;
+
+  return (
+    <QuickForm
+      onSubmit={() => {
+        if (!amount) return;
+        void run(() =>
+          api.expenseQuickLog({
+            amount: String(Number(amount)),
+            category,
+            description,
+            expenseDate,
+            allocations: expenseShares(mode, batchId, allocationBatches),
+          }),
+        );
+      }}
+    >
+      <FormError>{error}</FormError>
+      <FormRow>
+        <Select label="What was it for" value={category} onChange={(e) => setCategory(e.target.value)} options={EXPENSE_CATEGORIES} />
+        <Input
+          label="Amount"
+          type="number"
+          step="0.01"
+          unit={currency}
+          placeholder="e.g. 250"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          required
+          disabled={isPending}
+        />
+      </FormRow>
+      <Input
+        label="Date and time"
+        type="datetime-local"
+        value={expenseDate}
+        onChange={(e) => setExpenseDate(e.target.value)}
+        required
+        disabled={isPending}
+      />
+      <Segmented
+        label="Who pays for it"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: "direct", label: "This flock only" },
+          { value: "general", label: "All flocks" },
+        ]}
+        hint={
+          mode === "general" ? (
+            <>
+              Shared across {allocationBatches.length} active {allocationBatches.length === 1 ? "flock" : "flocks"} by number of birds. This
+              flock carries <span className="font-medium tabular-nums text-fg">{thisShare.toFixed(1)}%</span>
+              {amount ? (
+                <>
+                  , about{" "}
+                  <span className="font-medium tabular-nums text-fg">{formatCurrency((Number(amount) * thisShare) / 100, currency)}</span>
+                </>
+              ) : null}
+              .
+            </>
+          ) : (
+            "The full amount is charged to this flock."
+          )
+        }
+      />
+      <Input
+        label="Notes"
+        optional
+        placeholder="e.g. Vet visit"
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        disabled={isPending}
+      />
+      <QuickLogActions onCancel={props.onDone} isPending={isPending} label="Save expense" />
     </QuickForm>
   );
 }

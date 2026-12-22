@@ -13,6 +13,7 @@ pub mod apply;
 pub mod apply_finance;
 mod apply_inventory;
 mod apply_sales;
+pub mod batch_finance;
 pub mod context;
 pub mod detail;
 pub mod finance;

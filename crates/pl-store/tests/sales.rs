@@ -3,13 +3,15 @@
 
 use pl_domain::access::{AuthContext, Permissions};
 use pl_domain::eggs::{EggCounts, EggCreateArgs};
+use pl_domain::finance::{AllocationInput, AllocationMode, ExpenseCreateArgs};
 use pl_domain::flock::FlockCreateArgs;
 use pl_domain::house::HouseArgs;
 use pl_domain::livestock::LivestockType;
 use pl_domain::partner::PartnerCreateArgs;
 use pl_domain::sale::*;
 use pl_domain::{Money, Mutation, Role};
-use pl_store::sales::sales_page;
+use pl_store::detail::{flock_detail, DetailAccess};
+use pl_store::sales::{egg_sales, sales_page};
 use pl_store::{context, profile, Store};
 use rusqlite::types::FromSql;
 
@@ -483,4 +485,139 @@ fn replaying_the_queue_gives_the_same_rows() {
         o.user = None;
     }
     assert_eq!(a, b);
+}
+
+const FINANCE: DetailAccess = DetailAccess {
+    edit_health: false,
+    view_finance: true,
+    edit_finance: true,
+};
+const NOW: &str = "2026-12-22T12:00:00.000Z";
+
+fn expense(id: &str, amount: &str, text: &str, split: &[(&str, &str)]) -> Mutation {
+    Mutation::ExpenseCreate(ExpenseCreateArgs {
+        id: id.into(),
+        amount: m(amount),
+        category: "FEED".into(),
+        description: Some(text.into()),
+        reference: None,
+        expense_date: Some("2026-12-20T10:00".into()),
+        supplier_id: None,
+        allocation_mode: Some(AllocationMode::Percentage),
+        allocations: split
+            .iter()
+            .map(|(batch, pct)| AllocationInput {
+                batch_id: (*batch).into(),
+                percentage: Some(m(pct)),
+                amount: None,
+            })
+            .collect(),
+        allocation_ids: split.iter().map(|(b, _)| format!("{id}-{b}")).collect(),
+        at: AT.into(),
+    })
+}
+
+#[test]
+fn the_flock_page_shows_what_the_flock_earned_and_cost() {
+    let (mut store, ctx) = setup();
+    for mutation in [
+        Mutation::OrderCreate(order("o1", vec![crates("2", "40"), birds("3", "50")])),
+        // A line tied to no flock and no stock is shared by head count.
+        Mutation::OrderCreate(order(
+            "o2",
+            vec![SaleItemArgs {
+                description: "Manure".into(),
+                livestock_id: None,
+                ..birds("1", "197")
+            }],
+        )),
+        expense("x1", "100", "Vet visit", &[("b1", "60"), ("b2", "40")]),
+        expense("x2", "394", "Wages", &[]),
+    ] {
+        store.run_mutation(&ctx, mutation).unwrap();
+    }
+    let d = flock_detail(store.conn(), &ctx.farm_id, "b1", NOW, FINANCE)
+        .unwrap()
+        .unwrap();
+    let f = d.finance.unwrap();
+    // 60 of eggs, 150 of birds, and 97 of 197 birds' share of the manure.
+    assert_eq!(f.total_revenue, 307.0);
+    assert_eq!(f.headcount_share_pct, 49.24);
+    // 60 of the vet, 97/197 of the wages.
+    assert_eq!(f.total_expenses, 254.0);
+    assert_eq!(f.net_profit, 53.0);
+    let sales: Vec<_> = d
+        .logs
+        .sales_records
+        .iter()
+        .map(|s| (s.description.as_str(), s.quantity, s.total_price))
+        .collect();
+    assert_eq!(
+        sales,
+        vec![
+            ("Unlinked sales (headcount share)", 0.0, 97.0),
+            ("Eggs (Unsorted)", 45.0, 60.0),
+            ("Layers A", 3.0, 150.0),
+        ]
+    );
+    let days: Vec<_> = d
+        .sales_daily
+        .iter()
+        .map(|p| (p.label.as_str(), p.revenue, p.units))
+        .collect();
+    assert_eq!(days, vec![("Dec 21", 210.0, 48.0), ("Dec 22", 97.0, 0.0)]);
+    let flocks: Vec<_> = d
+        .allocation_batches
+        .iter()
+        .map(|b| (b.name.as_str(), b.current_count))
+        .collect();
+    assert_eq!(flocks, vec![("Layers A", 97), ("Layers B", 100)]);
+    assert!(d.can_edit_finance);
+
+    // Cancelling the sale takes its money off the page.
+    store
+        .run_mutation(
+            &ctx,
+            Mutation::OrderStatus(OrderStatusArgs {
+                id: "o1".into(),
+                status: "CANCELLED".into(),
+                at: AT.into(),
+            }),
+        )
+        .unwrap();
+    let d = flock_detail(store.conn(), &ctx.farm_id, "b1", NOW, FINANCE)
+        .unwrap()
+        .unwrap();
+    assert_eq!(d.logs.sales_records.len(), 1);
+
+    // Without finance access none of it is loaded.
+    let d = flock_detail(
+        store.conn(),
+        &ctx.farm_id,
+        "b1",
+        NOW,
+        DetailAccess::default(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(d.finance.is_none() && d.sales_daily.is_empty());
+    assert!(d.logs.sales_records.is_empty() && d.allocation_batches.is_empty());
+}
+
+#[test]
+fn completed_egg_sales_are_listed_for_the_eggs_screen() {
+    let (mut store, ctx) = setup();
+    for mutation in [
+        Mutation::OrderCreate(order("o1", vec![crates("2", "40"), birds("3", "50")])),
+        // Still owed, so not completed.
+        Mutation::OrderCreate(credit("o2", vec![crates("1", "40")], "0")),
+    ] {
+        store.run_mutation(&ctx, mutation).unwrap();
+    }
+    let sales = egg_sales(store.conn(), &ctx.farm_id).unwrap();
+    assert_eq!(sales.len(), 1);
+    assert_eq!(sales[0].id, "o1-l1");
+    assert_eq!(sales[0].customer_name, None);
+    assert_eq!(sales[0].quantity, 60);
+    assert_eq!(sales[0].total_price, "80");
 }

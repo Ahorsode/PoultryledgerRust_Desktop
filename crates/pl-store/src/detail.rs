@@ -1,14 +1,16 @@
 //! The flock page (`getFlockDeepDive` in `flock-detail-actions.ts`): the unit,
 //! everything logged against it, the headline numbers and the daily series
-//! behind its charts. Finance and sales are added with P4.
+//! behind its charts, and its money for those who may see it.
 //!
 //! Like the web, the logs are read without filtering deleted rows.
 
+use pl_domain::batch_finance::{round_money, BatchFinance, InitialCosts, RevenueItem};
 use pl_domain::money::Quantity;
 use pl_domain::time;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
+use crate::batch_finance::{flock_money, initial_costs, AllocationFlockView};
 use crate::views::{
     self, flock_row, FlockView, HealthItemView, PersonView, ScheduleView, FLOCK_SELECT,
 };
@@ -62,7 +64,7 @@ pub struct WeightEntry {
     pub user: Option<PersonView>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct FlockLogs {
@@ -72,6 +74,37 @@ pub struct FlockLogs {
     pub weight_records: Vec<WeightEntry>,
     pub vaccinations: Vec<ScheduleView>,
     pub medications: Vec<ScheduleView>,
+    /// Empty for those who may not see finance.
+    pub sales_records: Vec<SaleEntry>,
+}
+
+/// Money the flock earned.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SaleEntry {
+    pub id: String,
+    pub description: String,
+    pub quantity: f64,
+    pub unit_price: f64,
+    pub total_price: f64,
+    pub log_date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct SalesPoint {
+    pub label: String,
+    pub revenue: f64,
+    pub units: f64,
+}
+
+/// What the viewer may do, which decides what is loaded.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DetailAccess {
+    pub edit_health: bool,
+    pub view_finance: bool,
+    pub edit_finance: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -135,6 +168,14 @@ pub struct FlockDetailView {
     /// Only for those who may edit health, as on the web.
     pub vaccine_inventory: Vec<HealthItemView>,
     pub medicine_inventory: Vec<HealthItemView>,
+    /// None for those who may not see finance.
+    pub finance: Option<BatchFinance>,
+    pub can_edit_finance: bool,
+    pub sales_daily: Vec<SalesPoint>,
+    /// Shown to everyone who can open the page, as on the web.
+    pub initial_costs: InitialCosts,
+    /// Active flocks a shared expense is split across; only for finance editors.
+    pub allocation_batches: Vec<AllocationFlockView>,
 }
 
 const FEED_CATEGORIES: &str = "'FEED', 'FEEDS', 'FEED_RAW', 'FEED_FINISHED'";
@@ -184,12 +225,31 @@ fn by_day(rows: impl Iterator<Item = (String, i64)>) -> Vec<(String, i64)> {
     all.into_iter().skip(skip).collect()
 }
 
+/// Money and units sold per UTC day, the last 30 days that have sales.
+fn sales_by_day(items: &[RevenueItem]) -> Vec<SalesPoint> {
+    let mut map = std::collections::BTreeMap::<String, (f64, f64)>::new();
+    for item in items {
+        let day = map.entry(item.date.chars().take(10).collect()).or_default();
+        day.0 += item.total_price;
+        day.1 += item.quantity.unwrap_or(0.0);
+    }
+    let skip = map.len().saturating_sub(30);
+    map.iter()
+        .skip(skip)
+        .map(|(key, (revenue, units))| SalesPoint {
+            label: day_label(key),
+            revenue: round_money(*revenue),
+            units: *units,
+        })
+        .collect()
+}
+
 pub fn flock_detail(
     conn: &Connection,
     farm_id: &str,
     id: &str,
     now: &str,
-    with_health_stock: bool,
+    access: DetailAccess,
 ) -> Result<Option<FlockDetailView>> {
     // `findUnique({ id, farmId })`: deleted units open too.
     let sql = format!(r#"{FLOCK_SELECT} WHERE b.id = ?1 AND b."farmId" = ?2"#);
@@ -358,11 +418,19 @@ pub fn flock_detail(
         })?
         .collect::<std::result::Result<_, _>>()?;
 
-    let (vaccine_inventory, medicine_inventory) = if with_health_stock {
+    let (vaccine_inventory, medicine_inventory) = if access.edit_health {
         let inv = views::health_inventory(conn, farm_id)?;
         (inv.vaccine, inv.medicine)
     } else {
         (Vec::new(), Vec::new())
+    };
+
+    let initial_costs = initial_costs(conn, id)?;
+    let (finance, sales, active) = if access.view_finance {
+        let m = flock_money(conn, farm_id, id, &batch.arrival_date, &initial_costs, now)?;
+        (Some(m.finance), m.revenue, m.active)
+    } else {
+        (None, Vec::new(), Vec::new())
     };
 
     let is_layer = batch.kind == "POULTRY_LAYER";
@@ -384,6 +452,17 @@ pub fn flock_detail(
             weight_records,
             vaccinations: mine(schedules.vaccinations),
             medications: mine(schedules.medications),
+            sales_records: sales
+                .iter()
+                .map(|s| SaleEntry {
+                    id: s.id.clone(),
+                    description: s.description.clone(),
+                    quantity: s.quantity.unwrap_or(0.0),
+                    unit_price: s.unit_price.unwrap_or(0.0),
+                    total_price: s.total_price,
+                    log_date: s.date.clone(),
+                })
+                .collect(),
         },
         batch,
         egg_daily,
@@ -391,6 +470,15 @@ pub fn flock_detail(
         feed_inventory,
         vaccine_inventory,
         medicine_inventory,
+        finance,
+        can_edit_finance: access.edit_finance,
+        sales_daily: sales_by_day(&sales),
+        initial_costs,
+        allocation_batches: if access.edit_finance {
+            active
+        } else {
+            Vec::new()
+        },
     }))
 }
 

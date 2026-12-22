@@ -631,6 +631,13 @@ pub fn egg_list(state: State<'_, AppState>) -> Res<Vec<EggLogView>> {
     })
 }
 
+#[tauri::command]
+pub fn egg_sales(state: State<'_, AppState>) -> Res<Vec<pl_store::sales::EggSaleView>> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::sales::egg_sales(store.conn(), &ctx.farm_id)?)
+    })
+}
+
 /// What `EggForm` sends. `eggsCollected` is the good eggs.
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1194,15 +1201,57 @@ pub fn flock_detail(
     id: String,
 ) -> Res<Option<pl_store::detail::FlockDetailView>> {
     with_store(&state, |store, ctx| {
-        let with_health = ctx.can(Module::Health, Action::Edit);
+        let access = pl_store::detail::DetailAccess {
+            edit_health: ctx.can(Module::Health, Action::Edit),
+            view_finance: ctx.can(Module::Finance, Action::View),
+            edit_finance: ctx.can(Module::Finance, Action::Edit),
+        };
         Ok(pl_store::detail::flock_detail(
             store.conn(),
             &ctx.farm_id,
             &id,
             &time::now(),
-            with_health,
+            access,
         )?)
     })
+}
+
+/// Quick log: expense (`createExpense` with its shares in percent).
+#[tauri::command]
+pub fn expense_quick_log(state: State<'_, AppState>, input: ExpenseQuickInput) -> Res<Saved> {
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        let allocations = allocation_inputs(input.allocations);
+        store.run_mutation(
+            ctx,
+            Mutation::ExpenseCreate(ExpenseCreateArgs {
+                id: id.clone(),
+                amount: decimal_or_zero(&input.amount),
+                category: input.category,
+                description: Some(input.description).filter(|d| !d.is_empty()),
+                reference: None,
+                expense_date: Some(input.expense_date),
+                supplier_id: None,
+                allocation_mode: Some(AllocationMode::Percentage),
+                allocation_ids: allocations.iter().map(|_| new_id()).collect(),
+                allocations,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExpenseQuickInput {
+    pub amount: String,
+    pub category: String,
+    pub description: String,
+    /// The `datetime-local` value.
+    pub expense_date: String,
+    pub allocations: Vec<AllocationShare>,
 }
 
 /// Quick log: weight (`logWeight`).

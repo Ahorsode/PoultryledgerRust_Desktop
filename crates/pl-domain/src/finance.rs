@@ -256,6 +256,33 @@ pub fn encode_ledger_allocation(rows: &[(String, Decimal)]) -> String {
     format!(r#"[LEDGER_ALLOC:{{"allocations":[{}]}})"#, items.join(","))
 }
 
+const LEDGER_ALLOC_PREFIX: &str = "[LEDGER_ALLOC:";
+
+/// `parseLedgerAllocation` with `stripLedgerAllocation`: the text before the tag
+/// and each flock's amount. None when there is no readable tag.
+pub fn parse_ledger_allocation(description: &str) -> Option<(String, Vec<(String, f64)>)> {
+    let start = description.find(LEDGER_ALLOC_PREFIX)?;
+    let json = &description[start + LEDGER_ALLOC_PREFIX.len()..];
+    let end = json.find("})")?;
+    let parsed: serde_json::Value = serde_json::from_str(&json[..=end]).ok()?;
+    let rows = parsed
+        .get("allocations")?
+        .as_array()?
+        .iter()
+        .filter_map(|row| {
+            let amount = row.get("amount");
+            Some((
+                row.get("batchId")?.as_str()?.to_string(),
+                amount
+                    .and_then(|a| a.as_f64().or_else(|| a.as_str()?.trim().parse().ok()))
+                    .unwrap_or(0.0),
+            ))
+        })
+        .collect();
+    // The web also means to drop a trailing " |", but trims first, so it stays.
+    Some((description[..start].trim().to_string(), rows))
+}
+
 /// `formatMoneyCode`: "GHS 1,200.00". The web groups digits in the currency's
 /// home style; this always uses commas and a point.
 pub fn format_money_code(amount: Money, currency: &str) -> String {

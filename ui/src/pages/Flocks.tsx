@@ -12,6 +12,7 @@ import { api, asCommandError } from "../lib/commands";
 import { cn, formatCount, formatShortDate } from "../lib/format";
 import { Button, DeleteConfirmationDialog, Dialog, FormActions, FormSection, Input, QUICK_ICON, quickButtonClass } from "../components/ui";
 import { useToast } from "../components/toast";
+import { FlockCostDialog, type NewFlock } from "./FlockCostDialog";
 import { FlockForm } from "./FlockForm";
 import { HealthEventForm } from "./HealthEventForm";
 import { flockButtonClass } from "./flock-ui";
@@ -197,6 +198,7 @@ export default function FlocksPage({
   rooms,
   canEdit,
   canManageHouses,
+  currency,
   onChanged,
   onOpen,
   onSell,
@@ -208,6 +210,7 @@ export default function FlocksPage({
   rooms: IsolationRoomView[];
   canEdit: boolean;
   canManageHouses: boolean;
+  currency: string;
   onChanged: () => void;
   /** Opens the unit's Manage page. */
   onOpen: (id: string) => void;
@@ -217,6 +220,7 @@ export default function FlocksPage({
   const [speciesFilter, setSpeciesFilter] = useState<SpeciesFilter>("ALL");
   const [lifecycleFilter, setLifecycleFilter] = useState<LifecycleFilter>("ACTIVE");
   const [adding, setAdding] = useState(false);
+  const [costing, setCosting] = useState<NewFlock | null>(null);
   const [addingHouse, setAddingHouse] = useState(false);
   const [formKey, setFormKey] = useState(0);
   const [editing, setEditing] = useState<FlockView | null>(null);
@@ -410,10 +414,21 @@ export default function FlocksPage({
             houses={houses}
             catalog={catalog}
             onDone={() => { setAdding(false); onChanged(); }}
+            onCreated={setCosting}
             onCreateHouse={canManageHouses ? () => setAddingHouse(true) : undefined}
           />
         )}
       </Dialog>
+
+      {costing ? (
+        <FlockCostDialog
+          key={costing.id}
+          flock={costing}
+          currency={currency}
+          onClose={() => setCosting(null)}
+          onSaved={() => { setCosting(null); onChanged(); }}
+        />
+      ) : null}
 
       <Dialog
         isOpen={addingHouse}

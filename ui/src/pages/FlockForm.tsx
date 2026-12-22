@@ -9,6 +9,7 @@ import { api, asCommandError } from "../lib/commands";
 import { dateInputValue } from "../lib/format";
 import { Button, FormActions, FormRow, FormSection, Input, Segmented, Select } from "../components/ui";
 import { useToast } from "../components/toast";
+import type { NewFlock } from "./FlockCostDialog";
 
 type Values = {
   houseId: string;
@@ -27,6 +28,7 @@ export function FlockForm({
   houses,
   catalog,
   onDone,
+  onCreated,
   onCreateHouse,
 }: {
   mode: "create" | "edit";
@@ -34,6 +36,8 @@ export function FlockForm({
   houses: HouseView[];
   catalog: LivestockCatalog;
   onDone: () => void;
+  /** After a flock is added: the page goes on to ask what it cost. */
+  onCreated?: (flock: NewFlock) => void;
   /** Opens the "Add a house" form (only offered when adding a flock). */
   onCreateHouse?: () => void;
 }) {
@@ -76,7 +80,7 @@ export function FlockForm({
     try {
       const count = Number(v.initialCount);
       if (mode === "create") {
-        await api.flockCreate({
+        const { id } = await api.flockCreate({
           houseId: v.houseId,
           batchName: v.batchName,
           type: v.type,
@@ -84,7 +88,7 @@ export function FlockForm({
           initialCount: Number.isFinite(count) ? count : 0,
           arrivalDate: v.arrivalDate,
         });
-        toast.success("Flock added");
+        onCreated?.({ id, name: v.batchName, quantity: Number.isFinite(count) ? count : 0 });
       } else if (batch) {
         await api.flockUpdate({
           id: batch.id,
@@ -205,11 +209,13 @@ export function FlockForm({
       </fieldset>
 
       <FormActions>
-        <Button variant="outline" onClick={onDone} disabled={saving}>
-          Cancel
-        </Button>
+        {mode === "edit" ? (
+          <Button variant="outline" onClick={onDone} disabled={saving}>
+            Cancel
+          </Button>
+        ) : null}
         <Button type="submit" variant="accent" isLoading={saving} loadingText={mode === "create" ? "Adding flock" : "Saving"}>
-          {mode === "create" ? "Add flock" : "Save changes"}
+          {mode === "create" ? "Add flock and continue" : "Save changes"}
         </Button>
       </FormActions>
     </form>
