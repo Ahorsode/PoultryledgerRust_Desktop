@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, ShieldAlert, Wheat, XCircle } from "lucide-react";
+import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, ShieldAlert, Truck, Users, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggLogView } from "./bindings/EggLogView";
 import type { EggSettingsView } from "./bindings/EggSettingsView";
@@ -11,9 +11,11 @@ import type { IsolationRoomView } from "./bindings/IsolationRoomView";
 import type { LivestockCatalog } from "./bindings/LivestockCatalog";
 import type { MortalityLogView } from "./bindings/MortalityLogView";
 import type { MortalityReason } from "./bindings/MortalityReason";
+import type { PartnerStatView } from "./bindings/PartnerStatView";
 import type { Session } from "./bindings/Session";
 import type { SyncStatus } from "./bindings/SyncStatus";
 import { api, errorMessage } from "./lib/commands";
+import { farmCurrency } from "./lib/countries";
 import { cn } from "./lib/format";
 import { ToastProvider } from "./components/toast";
 import HousesPage from "./pages/Houses";
@@ -24,19 +26,52 @@ import FeedPage from "./pages/Feed";
 import HealthPage from "./pages/Health";
 import MortalityPage from "./pages/Mortality";
 import QuarantinePage from "./pages/Quarantine";
+import PartnersPage from "./pages/Partners";
+import PartnerStatementPage from "./pages/PartnerStatement";
 
-type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health";
+type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "customers" | "suppliers";
 
-/** The web sidebar's Farm group, in its order (app-navigation.ts). */
-const NAV: Array<{ page: Page; label: string; Icon: typeof Bird; canView: (s: Session) => boolean }> = [
-  { page: "flocks", label: "Livestock", Icon: Bird, canView: (s) => s.canViewFlocks },
-  { page: "houses", label: "Houses", Icon: Home, canView: (s) => s.canViewHouses },
-  { page: "eggs", label: "Eggs", Icon: Egg, canView: (s) => s.canViewEggs },
-  { page: "feed", label: "Feeding", Icon: Wheat, canView: (s) => s.canViewFeeding },
-  { page: "mortality", label: "Mortality", Icon: XCircle, canView: (s) => s.canViewMortality },
-  { page: "quarantine", label: "Quarantine", Icon: Activity, canView: (s) => s.canViewMortality },
-  { page: "health", label: "Health", Icon: HeartPulse, canView: (s) => s.canViewHealth },
+type NavItem = {
+  page: Page;
+  label: string;
+  Icon: typeof Bird;
+  /** Roles that see the item in the sidebar (`APP_NAV_CATEGORIES[].items[].roles`). */
+  roles: string[];
+  /** The page's own gate (`checkWorkerPermissions(…, 'view')`). */
+  canView: (s: Session) => boolean;
+};
+
+const WORKERS = ["OWNER", "MANAGER", "WORKER"];
+
+/** The web sidebar's groups and items, in its order (app-navigation.ts); the rest come with later phases. */
+const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
+  {
+    name: "Farm",
+    items: [
+      { page: "flocks", label: "Livestock", Icon: Bird, roles: WORKERS, canView: (s) => s.canViewFlocks },
+      { page: "houses", label: "Houses", Icon: Home, roles: ["OWNER", "MANAGER"], canView: (s) => s.canViewHouses },
+      { page: "eggs", label: "Eggs", Icon: Egg, roles: WORKERS, canView: (s) => s.canViewEggs },
+      { page: "feed", label: "Feeding", Icon: Wheat, roles: WORKERS, canView: (s) => s.canViewFeeding },
+      { page: "mortality", label: "Mortality", Icon: XCircle, roles: WORKERS, canView: (s) => s.canViewMortality },
+      { page: "quarantine", label: "Quarantine", Icon: Activity, roles: WORKERS, canView: (s) => s.canViewMortality },
+      { page: "health", label: "Health", Icon: HeartPulse, roles: WORKERS, canView: (s) => s.canViewHealth },
+    ],
+  },
+  {
+    name: "Business",
+    items: [
+      {
+        page: "customers",
+        label: "Customers",
+        Icon: Users,
+        roles: ["OWNER", "MANAGER", "CASHIER", "ACCOUNTANT"],
+        canView: (s) => s.canViewCustomers,
+      },
+      { page: "suppliers", label: "Suppliers", Icon: Truck, roles: ["OWNER", "MANAGER", "ACCOUNTANT"], canView: (s) => s.canViewCustomers },
+    ],
+  },
 ];
+const NAV = NAV_GROUPS.flatMap((g) => g.items);
 
 type Data = {
   info: AppInfo;
@@ -52,6 +87,8 @@ type Data = {
   eggs: EggLogView[];
   feed: FeedData;
   health: HealthData;
+  customers: PartnerStatView[];
+  suppliers: PartnerStatView[];
 };
 
 /** The web's /dashboard/unauthorized screen. */
@@ -90,10 +127,14 @@ export default function App() {
   const [page, setPage] = useState<Page>("flocks");
   /** The open unit's Manage page (`/dashboard/flocks/[id]`), under Livestock. */
   const [flockId, setFlockId] = useState<string | null>(null);
+  /** The open customer's or supplier's statement. */
+  const [partnerId, setPartnerId] = useState<string | null>(null);
+  const closeStatement = useCallback(() => setPartnerId(null), []);
 
   const load = useCallback(async () => {
     try {
-      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health] = await Promise.all([
+      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health, customers, suppliers] =
+        await Promise.all([
         api.appInfo(),
         api.session(),
         api.syncStatus(),
@@ -107,8 +148,10 @@ export default function App() {
         api.eggList(),
         api.feedData(),
         api.healthData(),
+        api.partnersList("CUSTOMER"),
+        api.partnersList("SUPPLIER"),
       ]);
-      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health });
+      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health, customers, suppliers });
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -131,6 +174,7 @@ export default function App() {
   }
 
   const { session, sync } = data;
+  const currency = farmCurrency(session.farmCountry, session.settingsCurrency);
   const pending = sync.outbox.pending;
 
   return (
@@ -142,18 +186,28 @@ export default function App() {
             <p className="mt-0.5 truncate text-sm text-fg-3">{session.farmName}</p>
           </div>
           <nav className="flex-1 space-y-1 p-3">
-            {NAV.map(({ page: target, label, Icon }) => (
-              <NavItem
-                key={target}
-                active={page === target}
-                onClick={() => {
-                  setPage(target);
-                  setFlockId(null);
-                }}
-                icon={<Icon className="h-4 w-4" strokeWidth={1.5} />}
-                label={label}
-              />
-            ))}
+            {NAV_GROUPS.map((group) => {
+              const items = group.items.filter((item) => item.roles.includes(session.role));
+              if (items.length === 0) return null;
+              return (
+                <div key={group.name} className="space-y-1 pb-3">
+                  <p className="px-3 pb-1 pt-2 text-xs font-medium text-fg-3">{group.name}</p>
+                  {items.map(({ page: target, label, Icon }) => (
+                    <NavItem
+                      key={target}
+                      active={page === target}
+                      onClick={() => {
+                        setPage(target);
+                        setFlockId(null);
+                        setPartnerId(null);
+                      }}
+                      icon={<Icon className="h-4 w-4" strokeWidth={1.5} />}
+                      label={label}
+                    />
+                  ))}
+                </div>
+              );
+            })}
           </nav>
           <div className="space-y-1 border-t border-fg/[0.08] px-5 py-4 text-xs text-fg-3">
             <p className="flex items-center gap-2 font-medium text-fg-2">
@@ -216,6 +270,24 @@ export default function App() {
                 canAddStock={session.canEditInventory}
                 onChanged={load}
               />
+            ) : (page === "customers" || page === "suppliers") && partnerId ? (
+              <PartnerStatementPage
+                key={partnerId}
+                kind={page === "customers" ? "CUSTOMER" : "SUPPLIER"}
+                id={partnerId}
+                currency={currency}
+                onBack={closeStatement}
+              />
+            ) : page === "customers" || page === "suppliers" ? (
+              <PartnersPage
+                key={page}
+                kind={page === "customers" ? "CUSTOMER" : "SUPPLIER"}
+                partners={page === "customers" ? data.customers : data.suppliers}
+                currency={currency}
+                canEdit={session.canEditCustomers}
+                onChanged={load}
+                onOpenStatement={setPartnerId}
+              />
             ) : page === "health" ? (
               <HealthPage data={data.health} flocks={data.flocks} canEdit={session.canEditHealth} onChanged={load} />
             ) : page === "mortality" ? (
@@ -227,6 +299,7 @@ export default function App() {
                 canEdit={session.canEditMortality}
                 onChanged={load}
                 onOpenFlock={(id) => {
+                  setPartnerId(null);
                   setPage("flocks");
                   setFlockId(id);
                 }}

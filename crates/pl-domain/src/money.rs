@@ -54,6 +54,30 @@ impl Money {
     }
 }
 
+impl Money {
+    /// What a Postgres `Decimal(15, 2)` column keeps: two decimals, halves away
+    /// from zero. `None` when the value has more than 13 digits before the point.
+    pub fn to_cents_column(self) -> Option<Money> {
+        let v = self
+            .0
+            .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero);
+        (v.abs() < Decimal::from(10_000_000_000_000_i64)).then_some(Money(v))
+    }
+}
+
+impl std::ops::Mul for Money {
+    type Output = Money;
+    fn mul(self, rhs: Money) -> Money {
+        Money(self.0 * rhs.0)
+    }
+}
+
+impl std::iter::Sum for Money {
+    fn sum<I: Iterator<Item = Money>>(iter: I) -> Money {
+        iter.fold(Money::ZERO, |a, b| a + b)
+    }
+}
+
 impl std::ops::Sub for Money {
     type Output = Money;
     fn sub(self, rhs: Money) -> Money {
@@ -77,6 +101,18 @@ mod tests {
         for s in ["0", "12.5", "-3.75", "1234567890123.45"] {
             assert_eq!(Money::from_db_text(s).unwrap().to_db_text(), s);
         }
+    }
+
+    #[test]
+    fn cents_columns_round_like_postgres() {
+        let m = |s: &str| Money::from_db_text(s).unwrap();
+        assert_eq!(m("2.345").to_cents_column(), Some(m("2.35")));
+        assert_eq!(m("-2.345").to_cents_column(), Some(m("-2.35")));
+        assert_eq!(
+            m("9999999999999.99").to_cents_column(),
+            Some(m("9999999999999.99"))
+        );
+        assert_eq!(m("10000000000000").to_cents_column(), None);
     }
 
     #[test]

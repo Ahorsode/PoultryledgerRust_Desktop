@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { FlockDetailView } from "../bindings/FlockDetailView";
+import type { PartnerInput } from "../bindings/PartnerInput";
+import type { PartnerStatView } from "../bindings/PartnerStatView";
+import type { StatementView } from "../bindings/StatementView";
 import type { AppInfo } from "../bindings/AppInfo";
 import type { CommandError } from "../bindings/CommandError";
 import type { EggInput } from "../bindings/EggInput";
@@ -92,4 +95,9 @@ export const api = {
   feedingQuickLog: (batchId: string, feedTypeId: string, amountConsumed: string, logDate: string) =>
     invoke<Saved>("feeding_quick_log", { batchId, feedTypeId, amountConsumed, logDate }),
   healthEventQuickLog: (input: HealthEventInput) => invoke<Saved>("health_event_quick_log", { input }),
+
+  partnersList: (kind: "CUSTOMER" | "SUPPLIER") => invoke<PartnerStatView[]>("partners_list", { kind }),
+  partnerStatement: (kind: "CUSTOMER" | "SUPPLIER", id: string) =>
+    invoke<StatementView | null>("partner_statement", { kind, id }),
+  partnerCreate: (kind: "CUSTOMER" | "SUPPLIER", input: PartnerInput) => invoke<Saved>("partner_create", { kind, input }),
 };

@@ -11,6 +11,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V4_EGGS),
         M::up(V5_FEED),
         M::up(V6_HEALTH),
+        M::up(V7_COMMERCE),
     ])
 }
 
@@ -362,4 +363,115 @@ CREATE TABLE medication_schedules (
 );
 CREATE INDEX medication_schedules_batch ON medication_schedules ("batchId");
 CREATE INDEX medication_schedules_farm ON medication_schedules ("farmId", "scheduledDate");
+"#;
+
+/// P4: who the farm buys from and sells to, its orders and its expenses.
+/// Customer totals read orders and supplier statements read expenses, so the
+/// tables arrive together. `orders.invoice_number` comes from a Postgres
+/// sequence, so it stays NULL here until the server assigns one.
+const V7_COMMERCE: &str = r#"
+CREATE TABLE customers (
+    id              TEXT PRIMARY KEY,
+    "farmId"        TEXT NOT NULL REFERENCES farms (id),
+    name            TEXT NOT NULL,
+    phone           TEXT,
+    email           TEXT,
+    address         TEXT,
+    "createdAt"     TEXT NOT NULL,
+    "updatedAt"     TEXT NOT NULL,
+    "balanceOwed"   TEXT NOT NULL DEFAULT '0'
+);
+CREATE INDEX customers_farm ON customers ("farmId");
+
+CREATE TABLE suppliers (
+    id              TEXT PRIMARY KEY,
+    "farmId"        TEXT NOT NULL REFERENCES farms (id),
+    name            TEXT NOT NULL,
+    phone           TEXT,
+    email           TEXT,
+    address         TEXT,
+    "createdAt"     TEXT NOT NULL,
+    "updatedAt"     TEXT NOT NULL,
+    "balanceOwed"   TEXT NOT NULL DEFAULT '0'
+);
+CREATE INDEX suppliers_farm ON suppliers ("farmId");
+
+CREATE TABLE orders (
+    id                    TEXT PRIMARY KEY,
+    "farmId"              TEXT NOT NULL REFERENCES farms (id),
+    "customerId"          TEXT REFERENCES customers (id),
+    invoice_number        INTEGER UNIQUE,
+    subtotal_amount       TEXT NOT NULL DEFAULT '0',
+    tax_amount            TEXT NOT NULL DEFAULT '0',
+    "totalAmount"         TEXT NOT NULL,
+    currency              TEXT NOT NULL DEFAULT 'USD',
+    status                TEXT NOT NULL DEFAULT 'PENDING',
+    "discountAmount"      TEXT NOT NULL DEFAULT '0',
+    payment_method        TEXT,
+    payment_reference     TEXT,
+    payment_account_name  TEXT,
+    cash_received         TEXT NOT NULL DEFAULT '0',
+    created_at            TEXT NOT NULL,
+    order_date            TEXT NOT NULL,
+    paid_at               TEXT,
+    updated_at            TEXT NOT NULL,
+    user_id               TEXT NOT NULL DEFAULT 'user_placeholder',
+    is_deleted            INTEGER NOT NULL DEFAULT 0,
+    deleted_at            TEXT
+);
+CREATE INDEX orders_customer ON orders ("customerId");
+CREATE INDEX orders_farm_deleted ON orders ("farmId", is_deleted);
+CREATE INDEX orders_date_status ON orders (order_date, status);
+
+CREATE TABLE order_items (
+    id                    TEXT PRIMARY KEY,
+    "orderId"             TEXT NOT NULL REFERENCES orders (id),
+    description           TEXT NOT NULL,
+    quantity              INTEGER NOT NULL,
+    "unitPrice"           TEXT NOT NULL,
+    "totalPrice"          TEXT NOT NULL,
+    "inventoryId"         TEXT REFERENCES inventory (id),
+    "livestockId"         TEXT REFERENCES batches (id),
+    egg_allocation_mode   TEXT,
+    egg_batch_id          TEXT,
+    line_discount_amount  TEXT NOT NULL DEFAULT '0',
+    line_discount_type    TEXT NOT NULL DEFAULT 'flat'
+);
+CREATE INDEX order_items_order ON order_items ("orderId");
+CREATE INDEX order_items_inventory ON order_items ("inventoryId");
+CREATE INDEX order_items_livestock ON order_items ("livestockId");
+
+CREATE TABLE expenses (
+    id              TEXT PRIMARY KEY,
+    "farmId"        TEXT NOT NULL REFERENCES farms (id),
+    user_id         TEXT NOT NULL,
+    amount          TEXT NOT NULL,
+    category        TEXT NOT NULL CHECK (category IN ('FEED', 'MEDICATION', 'EQUIPMENT', 'UTILITIES',
+                        'SALARY', 'MAINTENANCE', 'OTHER', 'LIVESTOCK_PURCHASE', 'TRANSPORT')),
+    description     TEXT,
+    expense_date    TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    batch_id        TEXT REFERENCES batches (id),
+    "supplierId"    TEXT REFERENCES suppliers (id),
+    is_deleted      INTEGER NOT NULL DEFAULT 0,
+    deleted_at      TEXT
+);
+CREATE INDEX expenses_farm_deleted ON expenses ("farmId", is_deleted);
+CREATE INDEX expenses_date_category ON expenses (expense_date, category);
+CREATE INDEX expenses_supplier ON expenses ("supplierId");
+CREATE INDEX expenses_batch ON expenses (batch_id);
+
+CREATE TABLE expense_allocations (
+    id                     TEXT PRIMARY KEY,
+    expense_id             TEXT NOT NULL REFERENCES expenses (id) ON DELETE CASCADE,
+    batch_id               TEXT NOT NULL REFERENCES batches (id) ON DELETE CASCADE,
+    farm_id                TEXT NOT NULL REFERENCES farms (id) ON DELETE CASCADE,
+    allocated_amount       TEXT NOT NULL,
+    allocation_percentage  TEXT,
+    created_at             TEXT NOT NULL,
+    UNIQUE (expense_id, batch_id)
+);
+CREATE INDEX expense_allocations_batch ON expense_allocations (batch_id);
+CREATE INDEX expense_allocations_farm ON expense_allocations (farm_id);
 "#;

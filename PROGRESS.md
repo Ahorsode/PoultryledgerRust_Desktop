@@ -1,8 +1,23 @@
 # Progress
 
-## Current phase: P3 – Daily operations (offline)
+## Current phase: P4 – Commerce and finance (offline)
 
-### Done in P3 so far
+### Done in P4 so far
+- Schema v7: `customers`, `suppliers`, `orders`, `order_items`, `expenses`, `expense_allocations`, with the
+  Postgres names. `orders.invoice_number` stays empty offline; the server's sequence assigns it.
+- Customers and suppliers: `customer.create` (no permission check, as on the web) and `supplier.create`
+  (needs "edit customers"); old balances keep two decimals. The card lists, the call and profile dialogs and
+  both statements read the local tables. Totals count deleted orders and stock items, as the web does.
+  The farm's currency follows its country, then its settings, then GHS (`countries.ts` copied from the web).
+- The sidebar now has the web's "Farm" and "Business" groups, and shows each item only to the roles the
+  web lists for it.
+
+### Next in P4
+Expenses, then inventory, then sales and orders, then finance and the flock page's money parts.
+
+## P3 – Daily operations (offline, done)
+
+### Done in P3
 - Mortality and quarantine: `health_event.log`, `isolation.return`, `isolation.death`, `isolation_room.create`;
   schema v3 (`mortality`, `isolation_rooms`). Form checks (head count, cause) run before the change is queued;
   replay runs only the server rules, so a queued change never fails on a stale form check.
@@ -27,8 +42,7 @@
 - Climate: the web route only redirects to Houses, which shows no climate readings; nothing to port.
 - Eggs, feed, health and the flock page have not been clicked through in a debug build yet (the screen
   was in use, then locked); the debug build succeeds and Rust and UI tests cover them.
-- P3 is done apart from that click-through. Next: P4 (inventory, sales, orders, customers, suppliers,
-  expenses, finance), which also fills in the flock page's finance parts.
+- P3 is done apart from that click-through.
 
 ## P2 (offline part) – Houses and Flocks (done)
 
@@ -126,6 +140,14 @@ option that changes neither the web app nor the live database: the offline core.
   sends them to `createBatch`, so they are lost. The desktop leaves the fields out until this is settled.
 - **Deleting a house that has (even deleted) units** fails on the web with a generic "Failed to delete house";
   the desktop matches. A clearer message would need a web change first.
+- **Customer and supplier totals count deleted records.** `getCustomerStats` adds up every order, and
+  `getSupplierStats` every stock item, with no `isDeleted` filter, so deleted sales still count towards
+  "Portfolio value" and a customer's "Sales". The desktop copies this for now.
+- **Anyone can add a customer.** `createCustomer` has no permission check (only the button is hidden),
+  while `createSupplier` needs "edit customers". The desktop copies this.
+- **Supplier "Orders" are stock items.** The supplier card's "Orders" and "Total paid" count the stock
+  items linked to the supplier (level × cost), not purchases or expenses; the statement also lists
+  expenses. The desktop copies this.
 - **Server side of sync.** The owner said this project builds only the desktop app and uses the web app
   (`poultry-pms`) as the blueprint, so the web repo is not being changed. The prompt's P1 (migrations,
   `/api/desktop/*` endpoints, Ed25519 license blob) lives in the web app. Options: (a) allow those additive

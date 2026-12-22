@@ -18,6 +18,7 @@ use pl_domain::mortality::{
     self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
     IsolationRoomArgs,
 };
+use pl_domain::partner::{self, PartnerCreateArgs, PartnerKind};
 use pl_domain::weight::{self, WeightLogArgs};
 use pl_domain::{time, DomainError, Money, Mutation};
 use rusqlite::{params, OptionalExtension, Transaction};
@@ -82,6 +83,12 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
             Mutation::HealthScheduleDelete(schedule_delete(tx, ctx, a)?)
         }
         Mutation::WeightLog(a) => Mutation::WeightLog(weight_log(tx, ctx, a)?),
+        Mutation::CustomerCreate(a) => {
+            Mutation::CustomerCreate(partner_create(tx, ctx, PartnerKind::Customer, a)?)
+        }
+        Mutation::SupplierCreate(a) => {
+            Mutation::SupplierCreate(partner_create(tx, ctx, PartnerKind::Supplier, a)?)
+        }
     })
 }
 
@@ -1205,6 +1212,41 @@ fn weight_log(tx: &Transaction<'_>, ctx: &AuthContext, a: WeightLogArgs) -> Resu
             ],
         ),
         fail,
+    )?;
+    Ok(a)
+}
+
+// ---------------------------------------------------------------- customers and suppliers
+
+/// `createCustomer` / `createSupplier`: text fields stored as typed.
+fn partner_create(
+    tx: &Transaction<'_>,
+    ctx: &AuthContext,
+    kind: PartnerKind,
+    a: PartnerCreateArgs,
+) -> Result<PartnerCreateArgs> {
+    partner::authorize(ctx, kind)?;
+    let a = a.validate(kind)?;
+    let sql = format!(
+        r#"INSERT INTO {} (id, "farmId", name, phone, email, address, "createdAt", "updatedAt", "balanceOwed")
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)"#,
+        kind.table()
+    );
+    or_fail(
+        tx.execute(
+            &sql,
+            params![
+                a.id,
+                ctx.farm_id,
+                a.name,
+                a.phone,
+                a.email,
+                a.address,
+                a.at,
+                a.balance_owed.to_db_text()
+            ],
+        ),
+        kind.failed(),
     )?;
     Ok(a)
 }

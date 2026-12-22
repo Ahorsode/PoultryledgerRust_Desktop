@@ -27,10 +27,10 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/sales` | P4 | 4ef981a | todo | + sales settings |
 | `/dashboard/sales/[id]` | P4 | 4ef981a | todo | |
 | `/dashboard/sales/analytics` | P5 | 4ef981a | todo | |
-| `/dashboard/sales/customers` | P4 | 4ef981a | todo | |
-| `/dashboard/sales/customers/[id]/statement` | P4 | 4ef981a | todo | |
-| `/dashboard/suppliers` | P4 | 4ef981a | todo | |
-| `/dashboard/suppliers/[id]/statement` | P4 | 4ef981a | todo | |
+| `/dashboard/sales/customers` | P4 | 4ef981a | done | totals, cards (call / profile dialogs), add with the folded address and old balance; no back arrow (dashboard is P5), no "Call now" link and no CRM plan gate offline |
+| `/dashboard/sales/customers/[id]/statement` | P4 | 4ef981a | done | orders newest first with items and discounts; PDF button disabled as on the web |
+| `/dashboard/suppliers` | P4 | 4ef981a | done | same cards with supplier wording; totals from stock items (level × cost); no SUPPLIERS plan gate offline |
+| `/dashboard/suppliers/[id]/statement` | P4 | 4ef981a | done | stock items and expenses merged, newest first |
 | `/dashboard/finance` | P4 | 4ef981a | todo | expenses, allocation rules, financial transactions |
 | `/dashboard/analytics/compare` | P5 | 4ef981a | todo | |
 | `/dashboard/reports` | P5 | 4ef981a | todo | + PDF export (`/api/reports/pdf`) |

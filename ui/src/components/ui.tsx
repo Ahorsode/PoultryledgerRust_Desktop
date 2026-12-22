@@ -2,7 +2,7 @@
 // flocks/flock-ui.tsx, ui/Dialog.tsx) so the desktop looks the same.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Loader2, X } from "lucide-react";
+import { AlertCircle, ChevronDown, Loader2, X } from "lucide-react";
 import { cn } from "../lib/format";
 
 export const fieldStyles = {
@@ -500,4 +500,48 @@ function useStateReset<T>(key: boolean, initial: T): [T, (v: T) => void] {
     if (key) setValue(initial);
   }
   return [value, setValue];
+}
+
+/** The web's `Textarea`. */
+export function Textarea({
+  label,
+  hint,
+  optional,
+  className,
+  rows = 3,
+  ...props
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string; optional?: boolean }) {
+  const id = useId();
+  return (
+    <FieldShell id={id} label={label} hint={hint} required={props.required} optional={optional}>
+      <textarea id={id} rows={rows} className={cn(fieldStyles.control, "resize-y", className)} {...props} />
+    </FieldShell>
+  );
+}
+
+/** `MoreDetails`: optional fields, folded away until asked for. The fields stay in the form either way. */
+export function MoreDetails({ label = "More details", children }: { label?: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return (
+    <div className="rounded-xl border border-fg/[0.08]">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((v) => !v)}
+        className="flex min-h-12 w-full items-center justify-between gap-3 rounded-xl px-4 text-left text-sm font-medium text-fg transition-colors duration-150 hover:bg-fg/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+      >
+        <span>{label}</span>
+        <ChevronDown
+          className={cn("h-4 w-4 shrink-0 text-fg-3 transition-transform duration-150", open && "rotate-180")}
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
+      </button>
+      <div id={panelId} hidden={!open} className="space-y-4 border-t border-fg/[0.08] px-4 py-4">
+        {children}
+      </div>
+    </div>
+  );
 }

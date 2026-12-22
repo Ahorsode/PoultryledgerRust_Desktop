@@ -17,15 +17,18 @@ use pl_domain::health::{
 };
 use pl_domain::house::{HouseArgs, HouseDeleteArgs};
 use pl_domain::livestock::{livestock_unit, LivestockType};
-use pl_domain::money::Quantity;
+use pl_domain::money::{Money, Quantity};
 use pl_domain::mortality::{
     self, HealthEventArgs, HealthEventType, IsolationDeathArgs, IsolationReturnArgs,
     IsolationRoomArgs, MORTALITY_REASONS,
 };
+use pl_domain::partner::{PartnerCreateArgs, PartnerKind};
 use pl_domain::weight::WeightLogArgs;
 use pl_domain::{new_id, time, DomainError, Mutation};
 use pl_store::apply::ApplyError;
 use pl_store::outbox::OutboxCounts;
+use pl_store::partners::{PartnerStatView, StatementView};
+use pl_store::rusqlite::OptionalExtension;
 use pl_store::views::{
     self, EggLogView, EggSettingsView, FeedEfficiencyView, FeedingLogView, FlockView,
     FormulationView, HealthInventoryView, HealthSchedulesView, HouseView, IsolationRoomView,
@@ -144,6 +147,12 @@ pub struct Session {
     pub can_edit_inventory: bool,
     pub can_view_health: bool,
     pub can_edit_health: bool,
+    pub can_view_customers: bool,
+    pub can_edit_customers: bool,
+    /// `farms.country`: when set, it decides the currency (`getFarmMoney`).
+    pub farm_country: Option<String>,
+    /// `farm_settings.currency`, used when the farm has no country.
+    pub settings_currency: Option<String>,
 }
 
 #[tauri::command]
@@ -156,6 +165,23 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
                 [&ctx.user_id],
                 |r| r.get(0),
             )
+            .map_err(pl_store::StoreError::from)?;
+        let farm_country: Option<String> = store
+            .conn()
+            .query_row(
+                "SELECT country FROM farms WHERE id = ?1",
+                [&ctx.farm_id],
+                |r| r.get(0),
+            )
+            .map_err(pl_store::StoreError::from)?;
+        let settings_currency: Option<String> = store
+            .conn()
+            .query_row(
+                r#"SELECT currency FROM farm_settings WHERE "farmId" = ?1"#,
+                [&ctx.farm_id],
+                |r| r.get(0),
+            )
+            .optional()
             .map_err(pl_store::StoreError::from)?;
         Ok(Session {
             local_only: true,
@@ -176,6 +202,10 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_edit_inventory: ctx.can(Module::Inventory, Action::Edit),
             can_view_health: ctx.can(Module::Health, Action::View),
             can_edit_health: ctx.can(Module::Health, Action::Edit),
+            can_view_customers: ctx.can(Module::Customers, Action::View),
+            can_edit_customers: ctx.can(Module::Customers, Action::Edit),
+            farm_country,
+            settings_currency,
         })
     })
 }
@@ -1143,6 +1173,90 @@ pub fn feeding_quick_log(
                 at: time::now(),
             }),
         )?;
+        Ok(Saved { id })
+    })
+}
+
+// ---------------------------------------------------------------- customers and suppliers
+
+fn partner_kind(kind: &str) -> Res<PartnerKind> {
+    match kind {
+        "CUSTOMER" => Ok(PartnerKind::Customer),
+        "SUPPLIER" => Ok(PartnerKind::Supplier),
+        _ => Err(CommandError::msg("Unknown partner type")),
+    }
+}
+
+/// The cards: `getCustomerStats` or `getSupplierStats`.
+#[tauri::command]
+pub fn partners_list(state: State<'_, AppState>, kind: String) -> Res<Vec<PartnerStatView>> {
+    let kind = partner_kind(&kind)?;
+    with_store(&state, |store, ctx| {
+        Ok(match kind {
+            PartnerKind::Customer => {
+                pl_store::partners::customer_stats(store.conn(), &ctx.farm_id)?
+            }
+            // `getSupplierStats` returns nothing without `customers.view`.
+            PartnerKind::Supplier if !ctx.can(Module::Customers, Action::View) => Vec::new(),
+            PartnerKind::Supplier => {
+                pl_store::partners::supplier_stats(store.conn(), &ctx.farm_id)?
+            }
+        })
+    })
+}
+
+#[tauri::command]
+pub fn partner_statement(
+    state: State<'_, AppState>,
+    kind: String,
+    id: String,
+) -> Res<Option<StatementView>> {
+    let kind = partner_kind(&kind)?;
+    with_store(&state, |store, ctx| {
+        Ok(match kind {
+            PartnerKind::Customer => {
+                pl_store::partners::customer_statement(store.conn(), &ctx.farm_id, &id)?
+            }
+            PartnerKind::Supplier => {
+                pl_store::partners::supplier_statement(store.conn(), &ctx.farm_id, &id)?
+            }
+        })
+    })
+}
+
+/// `PartnerForm`: every field as typed.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PartnerInput {
+    pub name: String,
+    pub phone: String,
+    pub email: String,
+    pub address: String,
+    /// As typed; `Number(x) || 0`.
+    pub balance_owed: String,
+}
+
+#[tauri::command]
+pub fn partner_create(state: State<'_, AppState>, kind: String, input: PartnerInput) -> Res<Saved> {
+    let kind = partner_kind(&kind)?;
+    let balance = Money::from_db_text(input.balance_owed.trim()).unwrap_or(Money::ZERO);
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        let args = PartnerCreateArgs {
+            id: id.clone(),
+            name: input.name,
+            phone: input.phone,
+            email: input.email,
+            address: input.address,
+            balance_owed: balance,
+            at: time::now(),
+        };
+        let m = match kind {
+            PartnerKind::Customer => Mutation::CustomerCreate(args),
+            PartnerKind::Supplier => Mutation::SupplierCreate(args),
+        };
+        store.run_mutation(ctx, m)?;
         Ok(Saved { id })
     })
 }

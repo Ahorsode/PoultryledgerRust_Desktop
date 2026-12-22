@@ -1,3 +1,4 @@
+import { localeForCurrency } from "./countries";
 // Display formatting only, copied from the web's flock-ui.tsx.
 
 const number = new Intl.NumberFormat("en-US");
@@ -23,4 +24,9 @@ export function cn(...parts: Array<string | false | null | undefined>): string {
 /** The web's `formatDate`: "Dec 21, 2026". */
 export function formatDate(value: string | Date): string {
   return new Date(value).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** The web's `formatCurrency`: "GH₵1,200.00", in the currency's home style. */
+export function formatCurrency(amount: number | string, currency: string): string {
+  return new Intl.NumberFormat(localeForCurrency(currency), { style: "currency", currency }).format(Number(amount));
 }

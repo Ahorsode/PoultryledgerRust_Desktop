@@ -15,6 +15,7 @@ pub mod livestock;
 pub mod money;
 pub mod mortality;
 pub mod mutation;
+pub mod partner;
 pub mod role;
 pub mod time;
 pub mod weight;
