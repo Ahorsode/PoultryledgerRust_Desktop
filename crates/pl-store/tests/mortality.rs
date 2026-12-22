@@ -73,6 +73,10 @@ fn die_isolated(id: &str, count: i64) -> Mutation {
         id: id.into(),
         batch_id: "b1".into(),
         count,
+        category: None,
+        sub_category: None,
+        reason: None,
+        log_date: None,
         at: AT.into(),
     })
 }
@@ -202,4 +206,54 @@ fn queued_events_round_trip_through_the_outbox() {
         .pop()
         .unwrap();
     assert_eq!(last, m);
+}
+
+#[test]
+fn deaths_in_quarantine_keep_the_cause_notes_and_date() {
+    let (mut store, ctx) = setup();
+    store
+        .run_mutation(&ctx, event("s1", HealthEventType::Sick, 10, None))
+        .unwrap();
+    let before = counts(&store, &ctx);
+    store
+        .run_mutation(
+            &ctx,
+            Mutation::IsolationDeath(IsolationDeathArgs {
+                id: "q1".into(),
+                batch_id: "b1".into(),
+                count: 4,
+                category: Some("Disease".into()),
+                sub_category: Some("Gumboro".into()),
+                reason: Some(String::new()),
+                log_date: Some("2026-12-18".into()),
+                at: AT.into(),
+            }),
+        )
+        .unwrap();
+    // Only the quarantine count drops; those birds had already left the flock.
+    assert_eq!(counts(&store, &ctx), (before.0, before.1 - 4));
+    let row: (String, String, String, String, String) = store
+        .conn()
+        .query_row(
+            r#"SELECT type, category, sub_category, reason, "logDate" FROM mortality WHERE id = 'q1'"#,
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        (
+            row.0.as_str(),
+            row.1.as_str(),
+            row.2.as_str(),
+            row.3.as_str(),
+            row.4.as_str()
+        ),
+        (
+            "DEAD",
+            "Disease",
+            "Gumboro",
+            "Mortality while in isolation",
+            "2026-12-18T00:00:00.000Z"
+        )
+    );
 }

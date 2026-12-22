@@ -291,6 +291,35 @@ fn dashboard_warns_about_schedules_stock_and_missing_logs() {
 }
 
 #[test]
+fn revenue_is_compared_with_the_week_before() {
+    let (store, ctx) = setup();
+    let trend = || {
+        dashboard(store.conn(), &ctx, NOW)
+            .unwrap()
+            .executive
+            .unwrap()
+            .profit_trend
+    };
+    let order = |id: &str, amount: &str, day: &str| {
+        store
+            .conn()
+            .execute(
+                r#"INSERT INTO orders (id, "farmId", "totalAmount", created_at, order_date, updated_at)
+                   VALUES (?1, ?2, ?3, ?4, ?4, ?4)"#,
+                [id, &ctx.farm_id, amount, &format!("{day}T10:00:00.000Z")],
+            )
+            .unwrap();
+    };
+    order("now", "150", "2026-12-16");
+    assert_eq!(trend(), 100.0);
+    // The 7 days before this week are the 9th to the 15th; the 8th is too old.
+    order("before", "60", "2026-12-15");
+    order("before2", "40", "2026-12-09");
+    order("old", "900", "2026-12-08");
+    assert_eq!(trend(), 50.0);
+}
+
+#[test]
 fn the_owner_gets_the_summary() {
     let (store, ctx) = setup();
     let d = dashboard(store.conn(), &ctx, NOW).unwrap();

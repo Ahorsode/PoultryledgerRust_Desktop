@@ -1,6 +1,38 @@
 # Progress
 
-## Current phase: P6 – Team and admin bits (the offline parts are done; the rest needs the server)
+## Current phase: P7 – Hardening (done, except what needs a certificate, a place for updates, or the server)
+
+### Done in P7
+- **Backups** (`pl-store::backup`): a copy every day (7 kept) and before each update or restore (3 kept) in
+  `<data>/backups`. Settings has a Backup tab for the owner: save a copy anywhere, restore one of these or a file.
+  A backup is checked and brought up to date in a scratch copy before it replaces anything.
+- **A damaged, missing or emptied database** is replaced at start by the newest good copy; the damaged file is kept
+  and a banner says which day the records are from. With no good copy, the app says so and changes nothing.
+- **Crash logging**: 14 daily logs, one file per crash (10 kept), and screen errors are logged too. A screen that
+  fails shows a message in its place while the menu keeps working. "Open the logs folder" is on the Backup tab.
+- **Speed** (`cargo run --release -p pl-store --example big_farm -- <new folder>` makes a farm of about 60,000 rows
+  and times every read): written in 0.5 s, every screen's read under 200 ms (slowest: flock comparison, 123 ms).
+  Long lists skip drawing what is off screen, sales analytics lists 50 orders at a time, and formatters are reused.
+  Timed by clicking through the debug build: most pages draw in under 200 ms. Analytics (1 s) and the flock page
+  (0.7 s) are slower there because debug Rust is slow; the release app itself has not been timed.
+- **Accessibility**: axe-core (WCAG 2.1 A and AA) run over the pages. Fixed: lists that could not be scrolled with
+  the keyboard, the profile's list markup, Tab leaving an open dialog, and focus being lost when one closes. Left:
+  colours below 4.5:1 that come from the web's palette (white on the green buttons is 3.8:1), see Questions.
+- **Parity sweep up to web `cb8bc4b`** (38 commits, nearly all a new phone layout). Ported the two that change the
+  desktop: "Where did they die?" when recording deaths (`isolation.death` now takes a cause, notes and a date), and
+  this week's revenue compared with the week before.
+- Tried in the built app with a generated farm, never the owner's data: both damaged-database cases, a deleted
+  database, the Backup tab, a restore, and deaths in quarantine. Not tried by hand: saving
+  a backup to, and restoring one from, a folder picked in Windows' file window (the copying itself is tested).
+- **The website's logo** (`public/logo.png`) is the app, taskbar and installer icon and sits beside the name in the
+  menu. The icons are made from it with part of the white margin trimmed and rounded corners (`tauri icon`).
+- In debug builds `POULTRY_LEDGER_DATA_DIR` points the app at another data folder.
+
+### Not done in P7
+- **Signing** needs a code-signing certificate from the owner. Until then Windows warns when the installer is run.
+- **Auto-update** needs a place to publish versions, and a signing key for them.
+
+## P6 – Team and admin bits (the offline parts are done; the rest needs the server)
 
 ### Done in P6
 - Settings (`settings_data`): farm details, country with its currency, reminder times, egg and sales defaults,
@@ -25,10 +57,6 @@
 Inviting and changing staff, team chat, messages and announcements from Poultry Ledger, plans (Solo / Team, license
 upgrade), connected devices, passwords, and account deletion. With no server there is nobody to chat with, so the
 prompt's "queued sends" wait too.
-
-### Next (P7)
-Signed installer, auto-update, crash logging, backup and restore of the local database, a speed pass and a final
-parity sweep.
 
 ## P5 – Dashboard, analytics and reports (offline, done)
 
@@ -167,7 +195,7 @@ option that changes neither the web app nor the live database: the offline core.
 - Outbox order is the local `seq` column (AUTOINCREMENT), never a clock.
 
 ## Known issues
-- Installer is unsigned until a code-signing certificate exists (P7).
+- The installer is unsigned until there is a code-signing certificate.
 - One local database for now; one SQLite file per account arrives with login in P2.
 
 ## Prompt vs code (found during P0)
@@ -208,8 +236,6 @@ option that changes neither the web app nor the live database: the offline core.
 - **The dashboard counts deleted and cancelled records.** Deleted flocks still marked active appear under
   "Active units" and "Live animals"; deleted eggs and deaths, and cancelled or deleted orders, are in the
   totals. **Decided by the owner on 2026-12-22: keep matching the web.** Change it here only if the web changes.
-- **The profit trend is always +100% or 0%** in the farm summary: the web compares with the week before but
-  only reads the last 7 days. The desktop copies this.
 - **Medication alerts never wait.** Every pending medication shows as "due", however far off, while
   vaccinations show 3 days ahead. The desktop copies this.
 - **"Quantity (kg)"** on the dashboard's unit cards is the number of animals. The desktop copies this.
@@ -220,8 +246,8 @@ option that changes neither the web app nor the live database: the offline core.
 - **The flock page counts deleted logs.** `getFlockDeepDive` reads the unit's feedings and egg
   collections without `isDeleted: false`, so deleted ones still show in Recent activity and the logs
   history and still count in FCR and the egg chart. The desktop copies this. It also opens deleted units.
-- **The flock page's deaths / sick quick log** calls `logHealthEvent` with no head-count check, so it can
-  take the count below zero (the mortality screen's form checks it). The desktop copies this.
+- **The flock page's quick log for sick birds** has no head-count check, so it can take the count below zero (the
+  mortality screen's form checks it). Deaths now ask where the birds died and cannot exceed that count.
 - **`logWeight` has no permission check** and accepts any number, zero and negatives included. The desktop
   copies this.
 - **Health schedule status changes and deletes have no permission check** on the web
@@ -312,3 +338,6 @@ option that changes neither the web app nor the live database: the offline core.
   web changes after all; (b) host the sync API somewhere else (e.g. Supabase RPCs / edge functions, which
   touches the shared production database); (c) desktop stays local-only until decided.
   P2 (local SQLite, offline login, Houses/Flocks screens) can start without this; sync cannot.
+- **Some of the web's colours are hard to read** for people with weak sight: white on green buttons (3.8:1), green
+  and amber small text on grey (2.6 to 3.5:1) and red on grey (3.4 to 4.5:1); the guideline is 4.5:1. The desktop
+  copies them. Change them in the web's `globals.css` first, then here.

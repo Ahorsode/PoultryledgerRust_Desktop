@@ -316,6 +316,7 @@ export function ReportWizard({ dataSources, currency }: { dataSources: BatchRepo
             <div
               aria-label="Report preview"
               role="document"
+              tabIndex={0}
               className="custom-scrollbar max-h-[min(50vh,420px)] overflow-y-auto"
               dangerouslySetInnerHTML={{ __html: buildBatchReportHtml(previewReport, true) }}
             />

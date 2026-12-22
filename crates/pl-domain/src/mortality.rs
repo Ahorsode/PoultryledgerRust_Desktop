@@ -155,13 +155,22 @@ pub struct IsolationReturnArgs {
     pub at: String,
 }
 
-/// `isolation.death`: birds that died while isolated.
+/// `isolation.death`: birds that died while isolated. The quarantine list sends
+/// only a count; the mortality forms also send the cause, notes and date.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IsolationDeathArgs {
     pub id: String,
     pub batch_id: String,
     pub count: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_date: Option<String>,
     pub at: String,
 }
 

@@ -1,6 +1,9 @@
-//! The daily reminders of the web's `daily-reminders` job, on this computer: a
-//! Windows notification when eggs or feeding are not logged by the time set in
-//! Settings. Each shows once a day, while the app is open.
+//! What the app does by itself while it is open, checked once a minute:
+//!
+//! - today's backup, for people who leave the app open for days;
+//! - the daily reminders of the web's `daily-reminders` job, as Windows
+//!   notifications when eggs or feeding are not logged by the time set in
+//!   Settings. Each shows once a day.
 
 use std::time::Duration;
 
@@ -15,7 +18,7 @@ const EVERY: Duration = Duration::from_secs(60);
 pub fn start(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(EVERY);
-        for (title, message) in due(&app) {
+        for (title, message) in check(&app.state::<AppState>()) {
             if let Err(e) = app
                 .notification()
                 .builder()
@@ -29,14 +32,16 @@ pub fn start(app: AppHandle) {
     });
 }
 
-fn due(app: &AppHandle) -> Vec<(String, String)> {
-    let state = app.state::<AppState>();
-    let Ok(store) = state.store.lock() else {
-        return Vec::new();
-    };
+/// Backs up if today has no copy yet; returns the reminders to show.
+fn check(state: &AppState) -> Vec<(String, String)> {
+    let store = state.store();
     let conn = store.conn();
+    let now = time::now();
+    if let Err(e) = pl_store::backup::daily(conn, &state.backups_dir(), &now) {
+        tracing::error!(error = %e, "today's backup failed");
+    }
     pl_store::context::load(conn, &state.profile.user_id, &state.profile.farm_id)
-        .and_then(|ctx| pl_store::admin::take_due_reminders(conn, &ctx, &time::now()))
+        .and_then(|ctx| pl_store::admin::take_due_reminders(conn, &ctx, &now))
         .unwrap_or_else(|e| {
             tracing::warn!(error = %e, "checking the daily reminders failed");
             Vec::new()

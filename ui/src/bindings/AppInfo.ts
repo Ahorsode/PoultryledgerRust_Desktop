@@ -3,4 +3,8 @@
 /**
  * Basic facts about this installation.
  */
-export type AppInfo = { version: string, dataDir: string, schemaVersion: number, };
+export type AppInfo = { version: string, dataDir: string, schemaVersion: number, 
+/**
+ * Set when the database was damaged at start and this day's backup is in use.
+ */
+recoveredFrom: string | null, };

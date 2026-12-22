@@ -25,7 +25,7 @@ import type { BatchReportView } from "../bindings/BatchReportView";
 import type { BatchReportsView } from "../bindings/BatchReportsView";
 import type { OrderView } from "../bindings/OrderView";
 import { Breadcrumbs } from "../components/Breadcrumbs";
-import { SearchSelect } from "../components/ui";
+import { Button, SearchSelect } from "../components/ui";
 import { api, errorMessage } from "../lib/commands";
 import { cn, currencySymbol, formatCurrency, formatDate } from "../lib/format";
 import { g } from "../lib/graphite";
@@ -177,7 +177,7 @@ export function FeedAnalyticsPage({ onHome, onBack }: { onHome: () => void; onBa
                 </div>
               </ListPanel>
               <ListPanel title="Consumption insights (recent)">
-                <div className="custom-scrollbar max-h-[400px] divide-y divide-fg/10 overflow-y-auto">
+                <div tabIndex={0} className="custom-scrollbar max-h-[400px] divide-y divide-fg/10 overflow-y-auto">
                   {recent.length === 0 ? <p className="px-5 py-12 text-center text-sm text-fg-2">No feeding from stock yet</p> : null}
                   {recent.map((log) => (
                     <div key={log.id} className="flex items-center justify-between px-5 py-3 hover:bg-fg/[0.02]">
@@ -203,8 +203,12 @@ export function FeedAnalyticsPage({ onHome, onBack }: { onHome: () => void; onBa
 
 // ---------------------------------------------------------------- sales
 
+/** Rows drawn at first and per "Show more"; the totals use every order. */
+const ORDERS_AT_ONCE = 50;
+
 export function SalesAnalyticsPage({ currency, onHome, onBack }: { currency: string; onHome: () => void; onBack: () => void }) {
   const [open, setOpen] = useState<OrderView | null>(null);
+  const [shown, setShown] = useState(ORDERS_AT_ONCE);
   if (open) return <SaleDetail sale={open} currency={currency} onHome={onHome} onSales={onBack} onBack={() => setOpen(null)} />;
   return (
     <Page>
@@ -233,7 +237,7 @@ export function SalesAnalyticsPage({ currency, onHome, onBack }: { currency: str
                   </thead>
                   <tbody className="divide-y divide-fg/10">
                     {sales.length === 0 ? <EmptyRow cols={5}>No sales recorded yet</EmptyRow> : null}
-                    {sales.map((sale, i) => (
+                    {sales.slice(0, shown).map((sale, i) => (
                       <tr key={sale.id} className="transition-colors hover:bg-fg/[0.02]">
                         <td className={td}>{formatDate(sale.orderDate)}</td>
                         <td className={td}>
@@ -256,6 +260,16 @@ export function SalesAnalyticsPage({ currency, onHome, onBack }: { currency: str
                     ))}
                   </tbody>
                 </table>
+                {sales.length > shown ? (
+                  <div className="flex items-center justify-between gap-2 border-t border-fg/[0.08] px-5 py-4">
+                    <span className="font-mono text-xs tabular-nums text-fg-3">
+                      Showing {shown} of {sales.length}
+                    </span>
+                    <Button variant="outline" onClick={() => setShown(shown + ORDERS_AT_ONCE)}>
+                      Show {Math.min(ORDERS_AT_ONCE, sales.length - shown)} more
+                    </Button>
+                  </div>
+                ) : null}
               </ListPanel>
             </>
           );

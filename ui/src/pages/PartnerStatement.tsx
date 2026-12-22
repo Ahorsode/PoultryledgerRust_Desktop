@@ -154,7 +154,7 @@ function CustomerOrders({ statement, currency }: { statement: StatementView; cur
   return (
     <>
       {statement.orders.map((order, index) => (
-        <div key={order.id} className="group relative rounded-lg border border-fg/10 bg-fg/5 p-5 transition-colors hover:bg-fg/[0.08]">
+        <div key={order.id} className="lazy-row group relative rounded-lg border border-fg/10 bg-fg/5 p-5 transition-colors hover:bg-fg/[0.08]">
           <div className="mb-4 flex flex-col justify-between gap-4 border-b border-fg/5 pb-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-5">
               <div className="shrink-0 rounded-md bg-fg/[0.06] p-3 transition-transform">
@@ -206,7 +206,7 @@ function SupplierEntries({ entries, currency }: { entries: SupplierEntryView[]; 
       {entries.map((tx) => (
         <div
           key={tx.id}
-          className="group relative flex flex-col justify-between gap-4 rounded-lg border border-fg/10 bg-fg/5 p-5 transition-colors hover:bg-fg/[0.08] sm:flex-row sm:items-center"
+          className="lazy-row group relative flex flex-col justify-between gap-4 rounded-lg border border-fg/10 bg-fg/5 p-5 transition-colors hover:bg-fg/[0.08] sm:flex-row sm:items-center"
         >
           <div className="flex items-center gap-5">
             <div className={cn("shrink-0 rounded-md p-3 transition-transform", tx.type === "Inventory" ? "bg-fg/[0.04]" : "bg-fg/[0.06]")}>

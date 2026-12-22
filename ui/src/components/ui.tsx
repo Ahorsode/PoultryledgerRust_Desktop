@@ -357,6 +357,20 @@ export function FormActions({ note, children }: { note?: ReactNode; children: Re
   );
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]';
+
+/** Tab goes round inside the dialog instead of into the page behind it. */
+function keepFocusIn(box: HTMLElement | null, event: KeyboardEvent) {
+  const all = [...(box?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((el) => !el.closest("[hidden]"));
+  if (!box || all.length === 0) return;
+  const at = document.activeElement;
+  const edge = event.shiftKey ? all[0] : all[all.length - 1];
+  if (at !== edge && box.contains(at)) return;
+  event.preventDefault();
+  (event.shiftKey ? all[all.length - 1] : all[0]).focus();
+}
+
 /** Open dialogs, topmost last: Escape closes only the top one. */
 const openDialogs: symbol[] = [];
 
@@ -383,6 +397,7 @@ export function Dialog({
   children: ReactNode;
 }) {
   const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
   // Latest props for the key handler, so callers may pass inline functions.
@@ -397,8 +412,12 @@ export function Dialog({
     if (!isOpen) return;
     const self = Symbol("dialog");
     openDialogs.push(self);
+    // Where the person was, to go back there when the dialog closes.
+    const opener = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || openDialogs.at(-1) !== self || latest.current.busy) return;
+      if (openDialogs.at(-1) !== self) return;
+      if (e.key === "Tab") keepFocusIn(box.current, e);
+      if (e.key !== "Escape" || latest.current.busy) return;
       latest.current.onOpenChange(false);
     };
     window.addEventListener("keydown", onKey);
@@ -407,6 +426,7 @@ export function Dialog({
     return () => {
       window.removeEventListener("keydown", onKey);
       openDialogs.splice(openDialogs.indexOf(self), 1);
+      if (opener?.isConnected) opener.focus();
     };
   }, [isOpen]);
 
@@ -415,6 +435,7 @@ export function Dialog({
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/70" onClick={() => !busy && onOpenChange(false)} />
       <div
+        ref={box}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

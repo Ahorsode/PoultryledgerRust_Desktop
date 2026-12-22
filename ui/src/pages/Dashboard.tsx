@@ -309,7 +309,7 @@ function Overview({
                 <h2 className={g.sectionTitle}>Alerts and reminders</h2>
                 <span className={`${g.ledger} tabular-nums`}>{alertCount}</span>
               </div>
-              <ul className="custom-scrollbar flex-1 space-y-1 overflow-y-auto p-2">
+              <ul tabIndex={0} className="custom-scrollbar flex-1 space-y-1 overflow-y-auto p-2">
                 <AlertRows data={data} />
                 {alertCount === 0 ? <li className={`px-3 py-10 text-center text-sm ${g.secondary}`}>Nothing needs attention</li> : null}
               </ul>
@@ -642,7 +642,7 @@ function WorkerDashboard({ data, session, onQuick }: { data: DashboardView; sess
             <h2 className={g.sectionTitle}>Active units</h2>
             <span className={`${g.ledger} tabular-nums`}>{data.activeUnits.length}</span>
           </div>
-          <ul className="custom-scrollbar max-h-[500px] space-y-2 overflow-y-auto p-4">
+          <ul tabIndex={0} className="custom-scrollbar max-h-[500px] space-y-2 overflow-y-auto p-4">
             {data.activeUnits.map((unit, i) => (
               <li key={unit.id} className={`${g.tile} flex items-center justify-between gap-4 px-4 py-3`}>
                 <div className="min-w-0">

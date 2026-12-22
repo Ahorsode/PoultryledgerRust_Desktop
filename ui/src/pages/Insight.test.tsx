@@ -291,6 +291,19 @@ describe("egg, feed and sales analytics", () => {
     expect(await screen.findByText("Walk-in Customer")).toBeTruthy();
   });
 
+  it("draws long order lists in parts but totals all of them", async () => {
+    const orders = Array.from({ length: 120 }, (_, i) => ({ id: `o${i}`, totalAmount: "10", orderDate: "2026-12-21T10:00:00.000Z", customer: null, items: [] }));
+    answer({ sales_history: orders });
+    const user = userEvent.setup();
+    render(<SalesAnalyticsPage currency="GHS" {...nav} />);
+    expect(await screen.findByText("GH₵1,200.00")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^View order/ })).toHaveLength(50);
+    await user.click(screen.getByRole("button", { name: "Show 50 more" }));
+    await user.click(screen.getByRole("button", { name: "Show 20 more" }));
+    expect(screen.getAllByRole("button", { name: /^View order/ })).toHaveLength(120);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+  });
+
   it("says so when the figures cannot be read", async () => {
     answer({});
     render(<EggAnalyticsPage eggsPerCrate={30} {...nav} />);

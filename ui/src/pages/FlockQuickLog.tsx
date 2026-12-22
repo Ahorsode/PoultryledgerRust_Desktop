@@ -23,6 +23,7 @@ import {
   Segmented,
   Select,
 } from "../components/ui";
+import { DeathSourceDialog, type DeathSource } from "./DeathSourceDialog";
 import { flockButtonClass, tone } from "./flock-ui";
 
 type LogKind = "weight" | "feed" | "eggs" | "mortality" | "sale" | "expense";
@@ -64,6 +65,7 @@ export function FlockQuickLog({
   batchId,
   batchName,
   currentCount,
+  isolationCount,
   isLayer,
   feedInventory,
   allocationBatches,
@@ -74,6 +76,8 @@ export function FlockQuickLog({
   batchId: string;
   batchName: string;
   currentCount: number;
+  /** Birds of this flock in quarantine; deaths can be logged against them. */
+  isolationCount: number;
   isLayer: boolean;
   feedInventory: FeedOption[];
   allocationBatches: AllocationFlockView[];
@@ -125,7 +129,7 @@ export function FlockQuickLog({
         {active === "weight" ? <WeightForm {...props} /> : null}
         {active === "feed" ? <FeedForm {...props} feedInventory={feedInventory} /> : null}
         {active === "eggs" ? <EggsForm {...props} /> : null}
-        {active === "mortality" ? <MortalityForm {...props} /> : null}
+        {active === "mortality" ? <MortalityForm {...props} currentCount={currentCount} isolationCount={isolationCount} /> : null}
         {active === "sale" ? <SaleForm {...props} batchName={batchName} currentCount={currentCount} currency={currency} /> : null}
         {active === "expense" ? <ExpenseForm {...props} allocationBatches={allocationBatches} currency={currency} /> : null}
       </Dialog>
@@ -325,7 +329,7 @@ function EggsForm(props: FormProps) {
   );
 }
 
-function MortalityForm(props: FormProps) {
+function MortalityForm(props: FormProps & { currentCount: number; isolationCount: number }) {
   const { isPending, error, run } = useSubmit(props);
   const [type, setType] = useState<"DEAD" | "SICK">("DEAD");
   const [count, setCount] = useState("");
@@ -333,23 +337,32 @@ function MortalityForm(props: FormProps) {
   const [subCategory, setSubCategory] = useState("Unknown cause yet");
   const [reason, setReason] = useState("");
   const [logDate, setLogDate] = useState(today());
+  /** Deaths ask one last question, active flock or quarantine, before they are saved. */
+  const [askSource, setAskSource] = useState(false);
+
+  const save = async (source?: DeathSource) => {
+    const input = {
+      batchId: props.batchId,
+      type,
+      count: Math.trunc(Number(count)),
+      isolationRoomId: null,
+      category,
+      subCategory: subCategory || category,
+      reason,
+      logDate,
+    };
+    await run(() => (source === "quarantine" ? api.quarantineDeathLog(input) : api.healthEventQuickLog(input)));
+    // On a failure the form behind shows why.
+    setAskSource(false);
+  };
 
   return (
+    <>
     <QuickForm
       onSubmit={() => {
         if (!count) return;
-        void run(() =>
-          api.healthEventQuickLog({
-            batchId: props.batchId,
-            type,
-            count: Math.trunc(Number(count)),
-            isolationRoomId: null,
-            category,
-            subCategory: subCategory || category,
-            reason,
-            logDate,
-          }),
-        );
+        if (type === "DEAD") setAskSource(true);
+        else void save();
       }}
     >
       <FormError>{error}</FormError>
@@ -387,6 +400,16 @@ function MortalityForm(props: FormProps) {
       </FormSection>
       <QuickLogActions onCancel={props.onDone} isPending={isPending} label="Save" />
     </QuickForm>
+    <DeathSourceDialog
+      isOpen={askSource}
+      count={Math.trunc(Number(count)) || 0}
+      activeCount={props.currentCount}
+      quarantineCount={props.isolationCount}
+      saving={isPending}
+      onChoose={(source) => void save(source)}
+      onCancel={() => setAskSource(false)}
+    />
+    </>
   );
 }
 

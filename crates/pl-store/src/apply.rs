@@ -467,16 +467,20 @@ fn isolation_death(
     if isolated_count(tx, ctx, &a.batch_id)? < a.count {
         return Err(DomainError::failed(mortality::NOT_ENOUGH_ISOLATED).into());
     }
+    let or = |given: &Option<String>, default: &str| match given.as_deref() {
+        None | Some("") => default.to_owned(),
+        Some(text) => text.to_owned(),
+    };
     let row = HealthEventArgs {
         id: a.id.clone(),
         batch_id: a.batch_id.clone(),
         kind: HealthEventType::Dead,
         count: a.count,
         isolation_room_id: None,
-        category: mortality::UNKNOWN_CATEGORY.into(),
-        sub_category: mortality::UNKNOWN_CAUSE.into(),
-        reason: "Mortality while in isolation".into(),
-        log_date: None,
+        category: or(&a.category, mortality::UNKNOWN_CATEGORY),
+        sub_category: or(&a.sub_category, mortality::UNKNOWN_CAUSE),
+        reason: or(&a.reason, "Mortality while in isolation"),
+        log_date: a.log_date.clone(),
         at: a.at.clone(),
     };
     or_fail(

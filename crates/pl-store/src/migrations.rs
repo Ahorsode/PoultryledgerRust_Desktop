@@ -3,6 +3,9 @@
 
 use rusqlite_migration::{Migrations, M};
 
+/// How many migrations there are; `PRAGMA user_version` after the last one.
+pub(crate) const SCHEMA_VERSION: i64 = 10;
+
 pub(crate) fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(V1_SYNC_CORE),

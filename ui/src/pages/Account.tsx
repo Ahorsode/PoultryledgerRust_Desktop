@@ -113,12 +113,12 @@ export function ProfilePage({ onChanged }: { onChanged: () => void }) {
 
 function Fact({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
-    <div className="flex items-start gap-3">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-fg/[0.08] bg-fg/[0.04]">{icon}</div>
-      <div>
-        <dt className="text-xs font-medium text-fg/70">{label}</dt>
-        <dd className="text-base font-medium text-fg">{value}</dd>
-      </div>
+    <div className="relative min-h-10 pl-[3.25rem]">
+      <dt className="text-xs font-medium text-fg/70">
+        <span className="absolute left-0 top-0 flex h-10 w-10 items-center justify-center rounded-md border border-fg/[0.08] bg-fg/[0.04]">{icon}</span>
+        {label}
+      </dt>
+      <dd className="text-base font-medium text-fg">{value}</dd>
     </div>
   );
 }

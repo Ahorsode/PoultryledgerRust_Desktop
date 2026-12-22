@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { BackupFile } from "../bindings/BackupFile";
+import type { PickedBackup } from "../bindings/PickedBackup";
 import type { AuditView } from "../bindings/AuditView";
 import type { InboxView } from "../bindings/InboxView";
 import type { FarmSettingsInput } from "../bindings/FarmSettingsInput";
@@ -90,6 +92,7 @@ export const api = {
   isolationRoomsList: () => invoke<IsolationRoomView[]>("isolation_rooms_list"),
   isolationRoomCreate: (name: string, capacity: number) => invoke<Saved>("isolation_room_create", { name, capacity }),
   isolationReturn: (batchId: string, count: number) => invoke<null>("isolation_return", { batchId, count }),
+  quarantineDeathLog: (input: HealthEventInput) => invoke<Saved>("quarantine_death_log", { input }),
   isolationDeath: (batchId: string, count: number) => invoke<null>("isolation_death", { batchId, count }),
 
   eggSettings: () => invoke<EggSettingsView>("egg_settings"),
@@ -173,4 +176,14 @@ export const api = {
   inbox: () => invoke<InboxView>("inbox_data"),
   /** Saves the farm's data as JSON in Downloads; returns its path. */
   dataExport: () => invoke<string>("data_export"),
+
+  backupsList: () => invoke<BackupFile[]>("backups_list"),
+  /** Asks where to save; null when the person cancels. */
+  backupSave: () => invoke<string | null>("backup_save"),
+  /** Asks for a file and looks inside it; null when the person cancels. */
+  backupPick: () => invoke<PickedBackup | null>("backup_pick"),
+  /** An automatic copy by name, or (null) the file just picked. */
+  backupRestore: (name: string | null) => invoke<void>("backup_restore", { name }),
+  appRestart: () => invoke<void>("app_restart"),
+  logsOpen: () => invoke<void>("logs_open"),
 };

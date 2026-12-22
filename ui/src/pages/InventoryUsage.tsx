@@ -117,7 +117,7 @@ export default function InventoryUsagePage({
                 const meta = KIND_META[row.kind] ?? KIND_META.FEED;
                 const Icon = meta.icon;
                 return (
-                  <div key={row.id} className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div key={row.id} className="lazy-row flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className={cn("inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium", meta.className)}>

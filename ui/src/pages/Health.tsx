@@ -2,7 +2,7 @@
 // HealthScheduleManager.tsx): plan vaccines and medicines for active flocks,
 // several at once, and track each schedule's status.
 
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { CalendarClock, CheckCircle2, Circle, Boxes, ListPlus, Loader2, Pill, Syringe, Trash2, XCircle } from "lucide-react";
 import type { FlockView } from "../bindings/FlockView";
 import type { HealthData } from "../bindings/HealthData";
@@ -534,6 +534,8 @@ function ScheduleList({
 }) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  // The first screenful at once, the rest right after: a farm can have thousands.
+  const drawn = useDeferredValue(records.length, 40);
 
   return (
     <section className="overflow-hidden rounded-xl border border-fg/[0.08] bg-card" aria-label={title}>
@@ -549,14 +551,14 @@ function ScheduleList({
         </div>
       ) : (
         <div className="divide-y divide-fg/[0.06]">
-          {records.map((rec) => {
+          {records.slice(0, drawn).map((rec) => {
             const date = new Date(rec.scheduledDate);
             const isPast = date < today;
             const isDone = rec.status === "COMPLETED";
             const isCancelled = rec.status === "CANCELLED";
             const usage = usageLabel(rec);
             return (
-              <div key={rec.id} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-fg/[0.03]">
+              <div key={rec.id} className="lazy-row flex items-center gap-3 px-5 py-3 transition-colors hover:bg-fg/[0.03]">
                 {isDone ? (
                   <CheckCircle2 className="h-4 w-4 flex-shrink-0 text-fg-3" />
                 ) : isCancelled ? (

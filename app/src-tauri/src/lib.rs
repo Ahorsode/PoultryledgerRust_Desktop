@@ -2,49 +2,120 @@
 //! opens the local store, and turns commands into calls on the `pl-*` crates.
 
 mod commands;
+mod housekeeping;
 mod logging;
-mod reminders;
 
-use std::sync::Mutex;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use anyhow::Context;
+use pl_store::{Store, StoreError};
 use tauri::Manager;
 
 pub struct AppState {
-    pub store: Mutex<pl_store::Store>,
+    store: Mutex<Store>,
     pub profile: pl_store::profile::Profile,
-    pub data_dir: std::path::PathBuf,
+    pub data_dir: PathBuf,
+    /// The day of the backup used because the database was damaged at start.
+    pub recovered: Option<String>,
+    /// The backup file the person picked, until they confirm restoring it.
+    pub picked_backup: Mutex<Option<PathBuf>>,
+}
+
+impl AppState {
+    /// The database, for one command at a time. A command that crashed half way
+    /// has had its transaction undone, so the next one may go on.
+    pub fn store(&self) -> MutexGuard<'_, Store> {
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn backups_dir(&self) -> PathBuf {
+        self.data_dir.join("backups")
+    }
+
+    pub fn logs_dir(&self) -> PathBuf {
+        self.data_dir.join("logs")
+    }
 }
 
 /// File name of the local database inside the app data folder. P2 moves to
 /// one database per signed-in account.
 const DB_FILE: &str = "poultry-ledger.sqlite";
 
+/// The app data folder. Development builds can use another one, to try things
+/// without touching real records.
+fn data_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("POULTRY_LEDGER_DATA_DIR") {
+        return Ok(dir.into());
+    }
+    app.path().app_data_dir()
+}
+
+fn open(app: &tauri::App) -> anyhow::Result<AppState> {
+    let data_dir = data_dir(app).context("resolving the app data folder")?;
+    let logs = data_dir.join("logs");
+    std::fs::create_dir_all(&logs).with_context(|| format!("creating {}", logs.display()))?;
+    app.manage(logging::init(&logs));
+    logging::record_crashes(logs);
+
+    let (mut store, recovered) = Store::open_safely(
+        &data_dir.join(DB_FILE),
+        &data_dir.join("backups"),
+        &pl_domain::time::now(),
+    )
+    .context("opening the local database")?;
+    let profile =
+        pl_store::profile::ensure(store.conn_mut()).context("preparing the local profile")?;
+    if let Some(r) = &recovered {
+        tracing::warn!(backup = %r.backup, damaged = ?r.damaged, "restored a backup");
+    }
+    tracing::info!(dir = %data_dir.display(), "local database ready");
+    Ok(AppState {
+        store: Mutex::new(store),
+        profile,
+        data_dir,
+        recovered: recovered.map(|r| r.backup),
+        picked_backup: Mutex::new(None),
+    })
+}
+
+/// Says why the app cannot start, instead of closing without a word.
+fn explain(app: &tauri::App, error: &anyhow::Error) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+    tracing::error!(error = %format!("{error:#}"), "the app could not start");
+    let reason = match error.downcast_ref::<StoreError>() {
+        Some(e @ StoreError::TooNew) => e.to_string(),
+        _ => format!(
+            "Your records could not be opened. They have not been changed or deleted.\n\nDetails: {error:#}"
+        ),
+    };
+    let handle = app.handle().clone();
+    app.dialog()
+        .message(reason)
+        .title("Poultry Ledger")
+        .kind(MessageDialogKind::Error)
+        .show(move |_| handle.exit(1));
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .context("resolving the app data folder")?;
-            std::fs::create_dir_all(&data_dir)
-                .with_context(|| format!("creating {}", data_dir.display()))?;
-            let guard = logging::init(&data_dir.join("logs"));
-            app.manage(guard);
-
-            let mut store = pl_store::Store::open(&data_dir.join(DB_FILE))
-                .context("opening the local database")?;
-            let profile = pl_store::profile::ensure(store.conn_mut())
-                .context("preparing the local profile")?;
-            tracing::info!(dir = %data_dir.display(), "local database ready");
-            app.manage(AppState {
-                store: Mutex::new(store),
-                profile,
-                data_dir,
-            });
-            reminders::start(app.handle().clone());
+            match open(app) {
+                Ok(state) => {
+                    app.manage(state);
+                    housekeeping::start(app.handle().clone());
+                }
+                Err(error) => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.hide();
+                    }
+                    explain(app, &error);
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -65,6 +136,7 @@ pub fn run() {
             commands::health_event_log,
             commands::isolation_return,
             commands::isolation_death,
+            commands::quarantine_death_log,
             commands::isolation_room_create,
             commands::egg_settings,
             commands::egg_list,
@@ -127,6 +199,13 @@ pub fn run() {
             commands::team_list,
             commands::inbox_data,
             commands::data_export,
+            commands::backups_list,
+            commands::backup_save,
+            commands::backup_pick,
+            commands::backup_restore,
+            commands::app_restart,
+            commands::logs_open,
+            commands::ui_error_log,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Poultry Ledger");

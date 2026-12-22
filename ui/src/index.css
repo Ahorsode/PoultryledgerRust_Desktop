@@ -232,3 +232,16 @@ select optgroup {
     color: var(--fg-2);
   }
 }
+
+/* Long lists: the browser skips drawing rows that are off screen, so a farm
+   with thousands of records opens as fast as a new one. The size is a guess
+   for rows not drawn yet; the real one is remembered. */
+.lazy-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 72px;
+}
+
+.lazy-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 330px;
+}

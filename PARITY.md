@@ -1,24 +1,24 @@
 # Web → desktop parity
 
-**Last ported web commit:** `f120852` (poultry-pms `main`; `f120852` only moved `src/lib` files, so rows ported at `4ef981a` still hold)
+**Last ported web commit:** `cb8bc4b` (poultry-pms `main`, 2026-12-22). From `4ef981a` to `cb8bc4b` nearly everything is a new phone layout; rows marked `4ef981a` or `f120852` were checked against `cb8bc4b` and still hold
 
 Status values: `todo` · `in progress` · `done` · `n/a` (with a reason).
-To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, then update the rows and the hash above.
+To refresh: `git -C ../poultry-pms log --oneline cb8bc4b..HEAD -- src prisma`, then update the rows and the hash above.
 
 ## Screens (`src/app/dashboard/**`)
 
 | Web route | Phase | Web commit | Desktop | Notes |
 |---|---|---|---|---|
-| `/dashboard` (executive dashboard) | P5 | 4ef981a | done | overview (figures, egg week, alerts, money, egg stock, growth, active units), farm summary (owner; a switch stands in for the PREMIUM check), finance roles, workers with shortcuts that open the form; no pull to refresh |
+| `/dashboard` (executive dashboard) | P5 | cb8bc4b | done | overview (figures, egg week, alerts, money, egg stock, growth, active units), farm summary (owner; a switch stands in for the PREMIUM check), finance roles, workers with shortcuts that open the form; no pull to refresh |
 | `/dashboard/houses` | P2 | 4ef981a | in progress | offline add/edit/delete done (owner/manager rule, FK refusal, copy); sync waits on the server decision |
 | `/dashboard/flocks` | P2 | 4ef981a | done | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick), Manage button and double-click to manage; quick sell opens Sales on the flock; "What did this flock cost?" after adding, Batch reports |
-| `/dashboard/flocks/[id]` | P3, P4 | f120852 | done | header (breadcrumbs, head count), quick log (weight, feed, eggs, deaths / sick, sale, expense), age / FCR / mortality / stock cards, revenue / expenses / profit strip, finance, egg, mortality and sales charts, revenue and expense breakdowns, initial investment, health schedule panel, batch details, recent activity, logs history with every filter, report maker; no plan gate `BATCH_DETAILS` offline |
+| `/dashboard/flocks/[id]` | P3, P4 | cb8bc4b | done | header (breadcrumbs, head count), quick log (weight, feed, eggs, deaths / sick, sale, expense), age / FCR / mortality / stock cards, revenue / expenses / profit strip, finance, egg, mortality and sales charts, revenue and expense breakdowns, initial investment, health schedule panel, batch details, recent activity, logs history with every filter, report maker; no plan gate `BATCH_DETAILS` offline |
 | `/dashboard/flocks/analytics` | P5 | 4ef981a | done | flock picker, FCR / mortality / profit / birds, weekly FCR trend, mortality gauge, revenue and expenses of 10 flocks; no plan gate `BATCH_DETAILS` offline |
 | `/dashboard/feed` | P3 | f120852 | done | log / edit / delete feedings from stock or a mix, feed mixes, FCR, active mixes, inventory check, ingredient usage, history; "Add feed stock" goes to the stock screen |
 | `/dashboard/feed/analytics` | P5 | 4ef981a | done | stock against reorder level, latest feedings with the feed name (blank on the web); opened from the Feeding page |
 | `/dashboard/eggs` | P3 | f120852 | done | log / edit / delete collections, "Unsorted" category and egg stock item, layer flocks, today tray, stock filter, Sales tab, double-click opens the batch, CSV / PDF downloads, Egg analytics |
 | `/dashboard/eggs/analytics` | P5 | 4ef981a | done | totals and the 15 latest collections (the web shows 0, see PROGRESS.md) |
-| `/dashboard/mortality` | P3 | f120852 | done | totals, quick logger, history (50 newest, like the web), "Explore" opens the unit's page |
+| `/dashboard/mortality` | P3 | cb8bc4b | done | totals, quick logger ("Where did they die?" before saving), history (50 newest, like the web), "Explore" opens the unit's page |
 | `/dashboard/quarantine` | P3 | f120852 | done | rooms, isolate (with new-room path), recover / died; no plan-feature lock in local mode |
 | `/dashboard/health` | P3 | f120852 | done | vaccination & medication schedules: several at once, new items to stock, status (with ONE_TIME / measured stock use and restore), delete, overdue; no plan gate offline |
 | `/dashboard/climate` | P3 | f120852 | n/a | the web route only redirects to `/dashboard/houses` and is not in the navigation; the houses page shows no climate readings, so there is nothing more to port |
@@ -56,4 +56,8 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | Online / offline login, keyring, argon2id | P2 | todo | blocked on the server decision; a local profile (owner of "My farm") stands in |
 | Sync engine (push / pull / rebase) | P2 | todo | outbox + `sync_state` tables exist (P0) |
 | Ed25519 license blob, read-only after grace | P1–P2 | todo | |
+| Backups, restore, recovery of a damaged database | P7 | done | `pl-store::backup`, Settings → Backup |
+| Crash and error logs | P7 | done | `app/src-tauri/src/logging.rs` |
+| Installers (NSIS, MSI) | P7 | in progress | build unsigned; signing needs a certificate |
+| Auto-update | P7 | todo | needs a place to publish versions |
 | Out of scope | — | n/a | `/admin` console, marketing/legal pages, onboarding beyond sign-in + farm picker |

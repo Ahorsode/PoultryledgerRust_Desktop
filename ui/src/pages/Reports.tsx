@@ -214,7 +214,7 @@ function Figures({ report, eggsPerCrate, money }: { report: FarmReportView; eggs
         </Panel>
 
         <Panel title="Category split" icon={FileText}>
-          <div className="custom-scrollbar max-h-56 space-y-3 overflow-y-auto pr-1">
+          <div tabIndex={0} className="custom-scrollbar max-h-56 space-y-3 overflow-y-auto pr-1">
             {report.revenueByCategory.length === 0 && report.expenseByCategory.length === 0 ? (
               <p className="py-8 text-center text-xs font-medium text-fg/35">No category data.</p>
             ) : (
@@ -232,7 +232,7 @@ function Figures({ report, eggsPerCrate, money }: { report: FarmReportView; eggs
       </div>
 
       <Panel title="Operational audit trail" icon={ShieldAlert} badge={`${report.auditTimeline.length} entries`}>
-        <div className="custom-scrollbar max-h-[360px] overflow-auto">
+        <div tabIndex={0} className="custom-scrollbar max-h-[360px] overflow-auto">
           {report.auditTimeline.length === 0 ? (
             <p className="py-10 text-center text-xs font-medium text-fg/35">No audit activity in this period.</p>
           ) : (

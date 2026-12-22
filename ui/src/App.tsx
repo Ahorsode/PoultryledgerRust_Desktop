@@ -1,3 +1,4 @@
+import logo from "./assets/logo.png";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Banknote, BarChart3, Bird, CloudOff, Egg, FileText, HeartPulse, Home, Inbox, LayoutDashboard, LayoutGrid, Settings, ShieldCheck, User, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
@@ -28,6 +29,8 @@ import SettingsPage, { type SettingsTab } from "./pages/Settings";
 import { AuditPage, TrashPage } from "./pages/Records";
 import { ProfilePage, TeamPage } from "./pages/Account";
 import InboxPage from "./pages/Inbox";
+import { takenLabel } from "./pages/Backup";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
 import FlockDetailPage from "./pages/FlockDetail";
@@ -316,9 +319,12 @@ export default function App() {
     <ToastProvider>
       <div className="flex h-screen overflow-hidden bg-page text-fg">
         <aside className="flex w-60 shrink-0 flex-col border-r border-fg/[0.08] bg-card">
-          <div className="border-b border-fg/[0.08] px-5 py-4">
-            <p className="text-base font-semibold tracking-tight">Poultry Ledger</p>
-            <p className="mt-0.5 truncate text-sm text-fg-3">{session.farmName}</p>
+          <div className="flex items-center gap-3 border-b border-fg/[0.08] px-5 py-4">
+            <img src={logo} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
+            <div className="min-w-0">
+              <p className="text-base font-semibold tracking-tight">Poultry Ledger</p>
+              <p className="mt-0.5 truncate text-sm text-fg-3">{session.farmName}</p>
+            </div>
           </div>
           <nav aria-label="Main" className="custom-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
             {DASHBOARD.roles.includes(session.role) ? (
@@ -369,7 +375,14 @@ export default function App() {
               ready yet, so everything you enter stays on this computer for now.
             </div>
           ) : null}
+          {data.info.recoveredFrom ? (
+            <div role="alert" className="border-b border-neg/30 bg-neg/10 px-6 py-2.5 text-sm text-fg-2">
+              <span className="font-semibold text-fg">Some entries may be missing.</span> The database was damaged or missing when the app started,
+              so the copy from {takenLabel(data.info.recoveredFrom)} was opened. Check what you entered since then. A damaged file is kept, not deleted.
+            </div>
+          ) : null}
           <main ref={main} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+            <ErrorBoundary key={page}>
             {!NAV.find((n) => n.page === section)?.canView(session) ? (
               <Unauthorized />
             ) : page === "dashboard" ? (
@@ -547,6 +560,7 @@ export default function App() {
                 onChanged={load}
               />
             )}
+            </ErrorBoundary>
           </main>
         </div>
       </div>

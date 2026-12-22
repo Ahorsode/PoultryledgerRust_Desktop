@@ -232,11 +232,32 @@ describe("FlockDetailPage", () => {
     const dialog = screen.getByRole("dialog", { name: "Record deaths or sick birds" });
     await user.type(within(dialog).getByLabelText(/Birds that died/), "3");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(within(screen.getByRole("dialog", { name: "Where did they die?" })).getByRole("button", { name: /Active flock/ }));
     await waitFor(() =>
       expect(invoke).toHaveBeenCalledWith("health_event_quick_log", {
         input: expect.objectContaining({ batchId: "b1", type: "DEAD", count: 3, category: "Unknown", subCategory: "Unknown cause yet" }),
       }),
     );
+  });
+
+  it("takes deaths in quarantine off the isolated birds, never more than there are", async () => {
+    const { user } = await open(detail());
+    await user.click(within(screen.getByRole("region", { name: "Quick log" })).getByRole("button", { name: "Deaths / sick" }));
+    const dialog = screen.getByRole("dialog", { name: "Record deaths or sick birds" });
+    const count = within(dialog).getByLabelText(/Birds that died/);
+    await user.type(count, "21");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    const ask = screen.getByRole("dialog", { name: "Where did they die?" });
+    expect(within(ask).getByRole<HTMLButtonElement>("button", { name: /^Quarantine\s*Only 20 birds here/ }).disabled).toBe(true);
+    await user.click(within(ask).getByRole("button", { name: "Go back" }));
+    await user.clear(count);
+    await user.type(count, "4");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await user.click(screen.getByRole("button", { name: /^Quarantine\s*20 birds in quarantine now/ }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("quarantine_death_log", { input: expect.objectContaining({ batchId: "b1", count: 4 }) }),
+    );
+    expect(invoke).not.toHaveBeenCalledWith("health_event_quick_log", expect.anything());
   });
 
   it("lists recent activity and the full history", async () => {

@@ -508,6 +508,13 @@ pub fn dashboard(conn: &Connection, ctx: &AuthContext, now: &str) -> Result<Dash
             })
             .collect();
         let earned = sum(revenue.iter().copied());
+        let before_start = time::day_start(&time::add_days(now, -13).unwrap_or_default());
+        let earned_before = money(
+            conn,
+            r#"SELECT "totalAmount" FROM orders
+               WHERE "farmId" = ?1 AND order_date >= ?2 AND order_date < ?3"#,
+            [farm, &before_start, &week_start],
+        )?;
         let spent = money(
             conn,
             r#"SELECT amount FROM expenses WHERE "farmId" = ?1 AND is_deleted = 0 AND expense_date >= ?2"#,
@@ -539,9 +546,8 @@ pub fn dashboard(conn: &Connection, ctx: &AuthContext, now: &str) -> Result<Dash
         let target = revenue_target(&revenue);
         Some(ExecutiveView {
             total_profit: earned - spent,
-            // The web compares with the 7 days before but only reads the last
-            // 7, so "before" is always 0 there too.
-            profit_trend: fixed(profit_trend(earned, 0.0), 1),
+            // Revenue against the 7 days before these.
+            profit_trend: fixed(profit_trend(earned, earned_before), 1),
             global_fcr: fixed(
                 global_fcr(&ratios.iter().map(|r| r.1).collect::<Vec<_>>()),
                 2,

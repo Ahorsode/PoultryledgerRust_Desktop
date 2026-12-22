@@ -309,7 +309,7 @@ export function PartnerCard({
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.target === e.currentTarget) onOpenStatement();
         }}
-        className="group relative cursor-pointer overflow-hidden rounded-xl border border-fg/10 bg-fg/10 transition-colors hover:bg-fg/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+        className="lazy-card group relative cursor-pointer overflow-hidden rounded-xl border border-fg/10 bg-fg/10 transition-colors hover:bg-fg/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
       >
         {owed > 0 ? <div className="absolute left-0 top-0 h-1 w-full bg-red-500/50" /> : null}
         <div className="p-5 pt-7">

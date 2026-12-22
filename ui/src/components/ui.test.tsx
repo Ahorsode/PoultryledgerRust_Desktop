@@ -32,6 +32,21 @@ describe("Dialog", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Capacity").value).toBe("2000");
   });
 
+  it("keeps Tab inside, and goes back to where the person was", async () => {
+    const user = userEvent.setup();
+    render(<AddHouse />);
+    await user.click(screen.getByText("open"));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(screen.getByLabelText("Capacity"));
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByText("open"));
+  });
+
   it("closes only the top dialog on Escape", async () => {
     const user = userEvent.setup();
     const closeBottom = vi.fn();

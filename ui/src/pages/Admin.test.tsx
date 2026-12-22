@@ -9,6 +9,7 @@ import type { FarmAlert } from "../bindings/FarmAlert";
 import type { ProfileView } from "../bindings/ProfileView";
 import type { SettingsView } from "../bindings/SettingsView";
 import type { TrashItem } from "../bindings/TrashItem";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ToastProvider } from "../components/toast";
 import { ProfilePage, TeamPage, roleLabel } from "./Account";
 import InboxPage from "./Inbox";
@@ -334,5 +335,80 @@ describe("InboxPage", () => {
     expect(screen.getByText("Team chat needs the server")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: /^Messages/ }));
     expect(screen.getByText("No messages")).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------- backups and errors
+
+describe("BackupTab", () => {
+  const files = [
+    { name: "before-restore-2026-12-22T093015.sqlite", kind: "beforeRestore", taken: "2026-12-22T093015", bytes: 3 * 1024 * 1024 },
+    { name: "daily-2026-12-21.sqlite", kind: "daily", taken: "2026-12-21", bytes: 250_000 },
+  ];
+  const open = async (over: Record<string, unknown> = {}) => {
+    answer({ settings_data: settings, backups_list: files, ...over });
+    const user = show(<SettingsPage initialTab="backup" onChanged={vi.fn()} onOpenHouses={vi.fn()} onOpenTrash={vi.fn()} />);
+    await screen.findByText("Dec 21, 2026");
+    return user;
+  };
+
+  it("restores an automatic copy only after asking, then restarts", async () => {
+    const user = await open();
+    expect(screen.getByText("Daily copy · 244 KB")).toBeTruthy();
+    expect(screen.getByText("Before a restore · 3.0 MB")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Restore the copy from Dec 21, 2026" }));
+    const ask = screen.getByRole("dialog", { name: "Restore this backup?" });
+    await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+    expect(sent("backup_restore")).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Restore the copy from Dec 21, 2026" }));
+    await user.click(screen.getByRole("button", { name: "Replace with this backup" }));
+    const done = await screen.findByRole("dialog", { name: "Backup restored" });
+    expect(sent("backup_restore")).toEqual([{ name: "daily-2026-12-21.sqlite" }]);
+    await user.click(within(done).getByRole("button", { name: "Restart now" }));
+    expect(sent("app_restart")).toHaveLength(1);
+  });
+
+  it("shows what is in a chosen file first", async () => {
+    const picked = { file: "E:\\farm.sqlite", contents: { farmName: "Hill Farm", flocks: 1, lastChange: "2026-12-20T10:00:00.000Z" } };
+    const user = await open({ backup_pick: picked });
+    await user.click(screen.getByRole("button", { name: "Restore from a file" }));
+    expect(await screen.findByText("Hill Farm · 1 flock · last entry Dec 20, 2026 · E:\\farm.sqlite")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Replace with this backup" }));
+    await waitFor(() => expect(sent("backup_restore")).toEqual([{ name: null }]));
+  });
+
+  it("says where a backup was saved, and nothing when cancelled", async () => {
+    const user = await open({ backup_save: null });
+    await user.click(screen.getByRole("button", { name: "Save a backup" }));
+    await waitFor(() => expect(sent("backup_save")).toHaveLength(1));
+    expect(screen.queryByRole("status")).toBeNull();
+    answer({ backup_save: "E:\\farm.sqlite" });
+    await user.click(await screen.findByRole("button", { name: "Save a backup" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Backup saved: E:\\farm.sqlite");
+  });
+
+  it("is for the farm's owner", async () => {
+    answer({ settings_data: { ...settings, isFarmOwner: false } });
+    show(<SettingsPage onChanged={vi.fn()} onOpenHouses={vi.fn()} onOpenTrash={vi.fn()} />);
+    await screen.findByText("Farm details");
+    expect(screen.queryByRole("button", { name: "Backup" })).toBeNull();
+  });
+});
+
+describe("ErrorBoundary", () => {
+  it("shows a way back and logs the error", () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const Broken = (): ReactNode => {
+      throw new Error("no eggs");
+    };
+    show(
+      <ErrorBoundary>
+        <Broken />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole("alert").textContent).toContain("This page stopped working");
+    expect((sent("ui_error_log")[0] as { message: string }).message).toMatch(/^render: Error: no eggs/);
+    quiet.mockRestore();
   });
 });

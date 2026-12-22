@@ -5,7 +5,7 @@
 // and the growth target, whose list of standards the web's form cannot save.
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Bell, CheckCircle2, Egg, Home, Plus, Save, Settings as SettingsIcon, ShoppingCart, SlidersHorizontal, Trash2, Wheat } from "lucide-react";
+import { Bell, CheckCircle2, Egg, HardDriveDownload, Home, Plus, Save, Settings as SettingsIcon, ShoppingCart, SlidersHorizontal, Trash2, Wheat } from "lucide-react";
 import type { FeedLevelSetting } from "../bindings/FeedLevelSetting";
 import type { SettingsView } from "../bindings/SettingsView";
 import { Card, PageState } from "../components/Card";
@@ -25,8 +25,9 @@ import { api, errorMessage } from "../lib/commands";
 import { COUNTRIES, countryName, currencyForCountry } from "../lib/countries";
 import { cn } from "../lib/format";
 import { useLoad } from "../lib/use-load";
+import { BackupTab } from "./Backup";
 
-export type SettingsTab = "farm" | "notifications" | "egg-logging" | "sales" | "preferences";
+export type SettingsTab = "farm" | "notifications" | "egg-logging" | "sales" | "preferences" | "backup";
 
 const TABS = [
   { id: "farm", label: "Farm info", icon: Home },
@@ -34,6 +35,7 @@ const TABS = [
   { id: "egg-logging", label: "Egg logging", icon: Egg },
   { id: "sales", label: "Sales", icon: ShoppingCart },
   { id: "preferences", label: "Stock levels", icon: SettingsIcon },
+  { id: "backup", label: "Backup", icon: HardDriveDownload },
 ] as const;
 
 const tabClass = (active: boolean) =>
@@ -87,7 +89,7 @@ export default function SettingsPage({
 
       <div className="grid grid-cols-4 gap-5">
         <nav aria-label="Settings sections" className="flex flex-col gap-2">
-          {TABS.map(({ id, label, icon: Icon }) => (
+          {TABS.filter((t) => t.id !== "backup" || data?.isFarmOwner).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
@@ -129,6 +131,8 @@ export default function SettingsPage({
             <EggTab {...props} />
           ) : tab === "sales" ? (
             <SalesTab {...props} />
+          ) : tab === "backup" ? (
+            <BackupTab />
           ) : (
             <StockTab {...props} />
           )}
@@ -402,7 +406,7 @@ function StockRow({ item, saving, save }: { item: FeedLevelSetting; saving: stri
         </p>
       </div>
       <div className="w-44">
-        <Input label="Alert below" type="number" unit={item.unit} value={level} onChange={(e) => setLevel(e.target.value)} min={0} step={10} />
+        <Input label="Alert below" type="number" unit={item.unit || "units"} value={level} onChange={(e) => setLevel(e.target.value)} min={0} step={10} />
       </div>
       <Button
         variant="outline"

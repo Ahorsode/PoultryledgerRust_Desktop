@@ -134,6 +134,7 @@ export function FlockDetailBody({
         batchId={batch.id}
         batchName={batch.batchName || "This batch"}
         currentCount={batch.currentCount}
+        isolationCount={batch.isolationCount || 0}
         isLayer={metrics.isLayer}
         feedInventory={data.feedInventory}
         allocationBatches={data.allocationBatches}
@@ -285,7 +286,7 @@ function RevenueBreakdown({ rows, currency }: { rows: RevenueLine[]; currency: s
       {rows.length === 0 ? (
         <p className={cn("px-5 py-8 text-center text-[13px]", tone.text2)}>No revenue recorded for this batch</p>
       ) : (
-        <div className="custom-scrollbar max-h-80 divide-y divide-fg/[0.06] overflow-y-auto">
+        <div tabIndex={0} className="custom-scrollbar max-h-80 divide-y divide-fg/[0.06] overflow-y-auto">
           {rows.map((item) => (
             <BreakdownRow
               key={item.id}
@@ -319,7 +320,7 @@ function ExpenseBreakdown({ rows, currency }: { rows: ExpenseLine[]; currency: s
       {rows.length === 0 ? (
         <p className={cn("px-5 py-8 text-center text-[13px]", tone.text2)}>No expenses recorded for this batch</p>
       ) : (
-        <div className="custom-scrollbar max-h-80 divide-y divide-fg/[0.06] overflow-y-auto">
+        <div tabIndex={0} className="custom-scrollbar max-h-80 divide-y divide-fg/[0.06] overflow-y-auto">
           {rows.map((item) => (
             <BreakdownRow
               key={item.id}
@@ -423,7 +424,7 @@ function ActivityTimeline({ logs, eggsPerCrate, className }: { logs: FlockLogs; 
       {items.length === 0 ? (
         <p className={cn("px-5 py-10 text-center text-[13px]", tone.text2)}>No activity logged yet</p>
       ) : (
-        <ol className="px-5 py-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
+        <ol tabIndex={0} className="px-5 py-2 lg:min-h-0 lg:flex-1 lg:overflow-y-auto">
           {items.map((item, idx) => (
             <li key={item.key} className="relative flex gap-4 py-3">
               <div className="relative flex w-2 shrink-0 justify-center">
@@ -539,7 +540,7 @@ function FlockLogsHistory({
             </p>
           </div>
         ) : (
-          <ul className="custom-scrollbar max-h-[min(60vh,520px)] divide-y divide-fg/[0.06] overflow-y-auto pr-1">
+          <ul tabIndex={0} className="custom-scrollbar max-h-[min(60vh,520px)] divide-y divide-fg/[0.06] overflow-y-auto pr-1">
             {filtered.map((entry) => (
               <HistoryRow key={entry.id} entry={entry} currency={currency} />
             ))}
@@ -559,7 +560,7 @@ function HistoryRow({ entry, currency }: { entry: BatchLogEntry; currency: strin
   const meta = TYPE_META[entry.type];
   const Icon = meta.icon;
   return (
-    <li className="flex items-start justify-between gap-4 py-3">
+    <li className="lazy-row flex items-start justify-between gap-4 py-3">
       <div className="flex min-w-0 flex-1 items-start gap-3">
         <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-fg/[0.08] bg-raised">
           <Icon className={cn("h-4 w-4", entry.type === "MORTALITY" ? "text-neg" : tone.muted)} strokeWidth={1.5} />

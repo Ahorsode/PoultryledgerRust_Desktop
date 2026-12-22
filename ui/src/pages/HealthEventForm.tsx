@@ -10,6 +10,7 @@ import { api, asCommandError } from "../lib/commands";
 import { formatCount } from "../lib/format";
 import { Button, FormActions, FormRow, FormSection, Input, Segmented, Select } from "../components/ui";
 import { useToast } from "../components/toast";
+import { DeathSourceDialog, type DeathSource } from "./DeathSourceDialog";
 
 type Kind = "DEAD" | "SICK";
 
@@ -33,6 +34,7 @@ export function HealthEventForm({
 }) {
   const toast = useToast();
   const [saving, setSaving] = useState(false);
+  const [askSource, setAskSource] = useState(false);
   const [error, setError] = useState<{ field: string; message: string } | null>(null);
   const [kind, setKind] = useState<Kind>(defaultKind ?? "DEAD");
   const [count, setCount] = useState("");
@@ -43,14 +45,31 @@ export function HealthEventForm({
   const [reason, setReason] = useState("");
 
   const isSick = kind === "SICK";
-  const left = batch.currentCount;
+  const quarantined = batch.isolationCount;
+  // A death can come from the flock or from quarantine; the last question checks which.
+  const left = isSick ? batch.currentCount : Math.max(batch.currentCount, quarantined);
   const unit = catalog.categories.find((c) => c.value === batch.type)?.unit ?? "units";
   const details = reasons.find((r) => r.category === category)?.details ?? [];
   const errorFor = (field: string) => (error?.field === field ? error.message : null);
 
+  /** What must be filled in before asking where the birds died. */
+  function missing() {
+    if (!(Math.trunc(Number(count)) >= 1)) return { field: "count", message: "Enter how many birds" };
+    if (!category) return { field: "category", message: "Select a cause" };
+    if (category !== "Unknown" && !subCategory) return { field: "subCategory", message: "Select one" };
+    return null;
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (saving) return;
+    if (isSick) return save();
+    const problem = missing();
+    setError(problem);
+    if (!problem) setAskSource(true);
+  }
+
+  async function save(source?: DeathSource) {
     setSaving(true);
     setError(null);
     try {
@@ -65,16 +84,18 @@ export function HealthEventForm({
         setRoomId(room);
         onRoomAdded();
       }
-      await api.healthEventLog({
+      const input = {
         batchId: batch.id,
         type: kind,
         count: Number(count) || 0,
         isolationRoomId: room || null,
         category,
-        subCategory,
+        subCategory: category === "Unknown" ? "Unknown cause yet" : subCategory,
         reason,
-      });
-      toast.success(isSick ? "Birds moved to isolation" : "Deaths recorded");
+      };
+      if (source === "quarantine") await api.quarantineDeathLog(input);
+      else await api.healthEventLog(input);
+      toast.success(isSick ? "Birds moved to isolation" : source === "quarantine" ? "Deaths in quarantine recorded" : "Deaths recorded");
       onDone();
     } catch (err) {
       const ce = asCommandError(err);
@@ -85,10 +106,12 @@ export function HealthEventForm({
       }
     } finally {
       setSaving(false);
+      setAskSource(false);
     }
   }
 
   return (
+    <>
     <form onSubmit={submit} noValidate>
       <fieldset disabled={saving} className="min-w-0 space-y-6">
         {!defaultKind && (
@@ -117,7 +140,11 @@ export function HealthEventForm({
               // Like the web, typing past the flock's head count does nothing.
               if (Number(e.target.value) <= left) setCount(e.target.value);
             }}
-            hint={`${formatCount(left)} in this flock now`}
+            hint={
+              !isSick && quarantined > 0
+                ? `${formatCount(batch.currentCount)} in this flock, ${formatCount(quarantined)} in quarantine`
+                : `${formatCount(batch.currentCount)} in this flock now`
+            }
             error={errorFor("count")}
           />
           {isSick && (
@@ -196,5 +223,15 @@ export function HealthEventForm({
         </FormActions>
       </fieldset>
     </form>
+    <DeathSourceDialog
+      isOpen={askSource}
+      count={Number(count) || 0}
+      activeCount={batch.currentCount}
+      quarantineCount={quarantined}
+      saving={saving}
+      onChoose={(source) => void save(source)}
+      onCancel={() => setAskSource(false)}
+    />
+    </>
   );
 }

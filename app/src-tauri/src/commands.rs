@@ -50,6 +50,7 @@ use pl_store::views::{
     FormulationView, HealthInventoryView, HealthSchedulesView, HouseView, IsolationRoomView,
     MortalityLogView, StockItemView,
 };
+use pl_store::StoreError;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use ts_rs::TS;
@@ -91,8 +92,15 @@ impl From<ApplyError> for CommandError {
     }
 }
 
-impl From<pl_store::StoreError> for CommandError {
-    fn from(e: pl_store::StoreError) -> Self {
+impl From<StoreError> for CommandError {
+    fn from(e: StoreError) -> Self {
+        // These are written for people.
+        if matches!(
+            e,
+            StoreError::NotABackup | StoreError::TooNew | StoreError::Busy
+        ) {
+            return Self::msg(e.to_string());
+        }
         tracing::error!(error = %e, "local database error");
         Self::msg("Something went wrong reading this computer's data.")
     }
@@ -104,10 +112,7 @@ fn with_store<T>(
     state: &State<'_, AppState>,
     f: impl FnOnce(&mut pl_store::Store, &AuthContext) -> Res<T>,
 ) -> Res<T> {
-    let mut store = state
-        .store
-        .lock()
-        .map_err(|_| CommandError::msg("database lock poisoned"))?;
+    let mut store = state.store();
     let ctx =
         pl_store::context::load(store.conn(), &state.profile.user_id, &state.profile.farm_id)?;
     f(&mut store, &ctx)
@@ -132,6 +137,8 @@ pub struct AppInfo {
     pub data_dir: String,
     #[ts(type = "number")]
     pub schema_version: i64,
+    /// Set when the database was damaged at start and this day's backup is in use.
+    pub recovered_from: Option<String>,
 }
 
 #[tauri::command]
@@ -141,6 +148,7 @@ pub fn app_info(state: State<'_, AppState>) -> Res<AppInfo> {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             data_dir: state.data_dir.display().to_string(),
             schema_version: store.schema_version()?,
+            recovered_from: state.recovered.clone(),
         })
     })
 }
@@ -195,7 +203,7 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
                 [&ctx.user_id],
                 |r| r.get(0),
             )
-            .map_err(pl_store::StoreError::from)?;
+            .map_err(StoreError::from)?;
         let (farm_name, farm_country): (String, Option<String>) = store
             .conn()
             .query_row(
@@ -203,7 +211,7 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
                 [&ctx.farm_id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .map_err(pl_store::StoreError::from)?;
+            .map_err(StoreError::from)?;
         let settings_currency: Option<String> = store
             .conn()
             .query_row(
@@ -212,7 +220,7 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
                 |r| r.get(0),
             )
             .optional()
-            .map_err(pl_store::StoreError::from)?;
+            .map_err(StoreError::from)?;
         Ok(Session {
             local_only: true,
             farm_name,
@@ -603,10 +611,39 @@ pub fn isolation_death(state: State<'_, AppState>, batch_id: String, count: i64)
                 id: new_id(),
                 batch_id,
                 count,
+                category: None,
+                sub_category: None,
+                reason: None,
+                log_date: None,
                 at: time::now(),
             }),
         )?;
         Ok(())
+    })
+}
+
+/// "Where did they die?" answered with Quarantine: the same details as
+/// `health_event_log`, taken off the isolated birds.
+#[tauri::command]
+pub fn quarantine_death_log(state: State<'_, AppState>, input: HealthEventInput) -> Res<Saved> {
+    with_store(&state, |store, ctx| {
+        let (_, isolated) = head_counts(store, ctx, &input.batch_id)?;
+        mortality::validate_isolation_count(input.count, isolated).map_err(ApplyError::from)?;
+        let id = new_id();
+        store.run_mutation(
+            ctx,
+            Mutation::IsolationDeath(IsolationDeathArgs {
+                id: id.clone(),
+                batch_id: input.batch_id,
+                count: input.count,
+                category: Some(input.category),
+                sub_category: Some(input.sub_category),
+                reason: Some(input.reason),
+                log_date: input.log_date,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
     })
 }
 
@@ -1211,7 +1248,7 @@ pub fn health_schedule_delete(
 
 // ---------------------------------------------------------------- flock page
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn flock_detail(
     state: State<'_, AppState>,
     id: String,
@@ -1742,7 +1779,7 @@ pub fn health_item_cost(
                     [&inventory_id],
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
-                .map_err(pl_store::StoreError::from)?;
+                .map_err(StoreError::from)?;
             let stock = stock
                 .and_then(|s| Money::from_db_text(&s).ok())
                 .unwrap_or(Money::ZERO);
@@ -1752,7 +1789,7 @@ pub fn health_item_cost(
                 &name,
                 stock.0,
             )
-            .map_err(pl_store::StoreError::from)?;
+            .map_err(StoreError::from)?;
             if cost.0 * qty <= Decimal::ZERO {
                 return Err(CommandError::msg(format!(
                     "Could not log expense for \"{name}\" — no stock or scheduled doses to price."
@@ -1981,7 +2018,7 @@ pub fn whatsapp_open(app: tauri::AppHandle, url: String) -> Res<()> {
 // ---------------------------------------------------------------- insight
 
 /// The dashboard (`getDashboardStats`).
-#[tauri::command]
+#[tauri::command(async)]
 pub fn dashboard_data(state: State<'_, AppState>) -> Res<pl_store::dashboard::DashboardView> {
     with_store(&state, |store, ctx| {
         Ok(pl_store::dashboard::dashboard(
@@ -1993,7 +2030,7 @@ pub fn dashboard_data(state: State<'_, AppState>) -> Res<pl_store::dashboard::Da
 }
 
 /// Every flock's performance, for the reports and comparison pages.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn batch_reports(state: State<'_, AppState>) -> Res<pl_store::analytics::BatchReportsView> {
     with_store(&state, |store, ctx| {
         if !ctx.can(Module::Batches, Action::View) {
@@ -2023,7 +2060,7 @@ pub fn feed_stats(state: State<'_, AppState>) -> Res<pl_store::analytics::FeedSt
 }
 
 /// Every live order, newest first, for sales analytics.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn sales_history(state: State<'_, AppState>) -> Res<Vec<pl_store::sales::OrderView>> {
     with_store(&state, |store, ctx| {
         if !ctx.can(Module::Sales, Action::View) {
@@ -2034,7 +2071,7 @@ pub fn sales_history(state: State<'_, AppState>) -> Res<Vec<pl_store::sales::Ord
 }
 
 /// The farm's figures for a period. Both dates are `YYYY-MM-DD`, inclusive.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn farm_report(
     state: State<'_, AppState>,
     start_date: String,
@@ -2278,7 +2315,7 @@ pub fn inbox_data(state: State<'_, AppState>) -> Res<pl_store::admin::InboxView>
 }
 
 /// "Download my data": a JSON file in the Downloads folder.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn data_export(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<String> {
     use tauri::Manager;
     let failed = |e: String| {
@@ -2297,6 +2334,144 @@ pub fn data_export(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<Str
     let path = free_path(&dir, &name, "json");
     std::fs::write(&path, format!("{data:#}")).map_err(|e| failed(e.to_string()))?;
     Ok(path.display().to_string())
+}
+
+// ---------------------------------------------------------------- backups and problems
+
+/// A backup holds every record of the farm, so only its owner handles them.
+fn farm_owner(state: &State<'_, AppState>) -> Res<()> {
+    with_store(state, |_, ctx| {
+        if ctx.is_farm_owner {
+            Ok(())
+        } else {
+            Err(CommandError::msg("Only the farm owner can do this."))
+        }
+    })
+}
+
+#[tauri::command]
+pub fn backups_list(state: State<'_, AppState>) -> Res<Vec<pl_store::backup::BackupFile>> {
+    farm_owner(&state)?;
+    Ok(pl_store::backup::list(&state.backups_dir()))
+}
+
+fn backup_dialog(app: &tauri::AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .add_filter("Poultry Ledger backup", &["sqlite"])
+}
+
+/// Asks where, and saves a full copy there. None when the person cancels.
+/// Async, so the file window does not freeze the app.
+#[tauri::command(async)]
+pub fn backup_save(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<Option<String>> {
+    farm_owner(&state)?;
+    let name = format!(
+        "poultry-ledger-backup-{}.sqlite",
+        time::day_key(&time::now())
+    );
+    let Some(path) = backup_dialog(&app)
+        .set_title("Save a backup")
+        .set_file_name(name)
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    if path.starts_with(&state.data_dir) {
+        return Err(CommandError::msg(
+            "Choose another folder, such as a USB drive. This one belongs to the app.",
+        ));
+    }
+    pl_store::backup::copy_to(state.store().conn(), &path).map_err(|e| {
+        tracing::error!(error = %e, "saving a backup failed");
+        CommandError::msg("The backup could not be saved there. Try another folder.")
+    })?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// A backup file the person chose, before they decide to restore it.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PickedBackup {
+    pub file: String,
+    pub contents: pl_store::backup::BackupContents,
+}
+
+#[tauri::command(async)]
+pub fn backup_pick(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<Option<PickedBackup>> {
+    farm_owner(&state)?;
+    let Some(path) = backup_dialog(&app)
+        .set_title("Choose a backup")
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let contents = pl_store::backup::inspect(&path, &state.backups_dir())?;
+    let file = path.display().to_string();
+    *picked(&state) = Some(path);
+    Ok(Some(PickedBackup { file, contents }))
+}
+
+fn picked<'a>(
+    state: &'a State<'_, AppState>,
+) -> std::sync::MutexGuard<'a, Option<std::path::PathBuf>> {
+    state
+        .picked_backup
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Replaces everything with a backup: one of the automatic copies by name, or
+/// the file just picked. The app must be restarted afterwards.
+#[tauri::command(async)]
+pub fn backup_restore(state: State<'_, AppState>, name: Option<String>) -> Res<()> {
+    farm_owner(&state)?;
+    let dir = state.backups_dir();
+    let source = match name {
+        Some(name) => pl_store::backup::listed(&dir, &name),
+        None => picked(&state).take(),
+    }
+    .ok_or_else(|| CommandError::msg("That backup is no longer there."))?;
+    state
+        .store()
+        .restore(&source, &dir, &time::now())
+        .map_err(|e| match e {
+            StoreError::NotABackup | StoreError::TooNew => CommandError::from(e),
+            e => {
+                tracing::error!(error = %e, "restoring a backup failed");
+                CommandError::msg("The backup could not be restored. Your records are unchanged.")
+            }
+        })?;
+    tracing::info!(source = %source.display(), "restored a backup");
+    Ok(())
+}
+
+#[tauri::command]
+pub fn app_restart(app: tauri::AppHandle) {
+    app.restart();
+}
+
+/// Shows the folder with the log and crash files.
+#[tauri::command]
+pub fn logs_open(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_path(state.logs_dir().display().to_string(), None::<&str>)
+        .map_err(|e| {
+            tracing::error!(error = %e, "opening the log folder failed");
+            CommandError::msg("The folder could not be opened.")
+        })
+}
+
+/// An error in the window, for the log file.
+#[tauri::command]
+pub fn ui_error_log(message: String) {
+    let short: String = message.chars().take(4000).collect();
+    tracing::error!(target: "ui", "{short}");
 }
 
 #[cfg(test)]

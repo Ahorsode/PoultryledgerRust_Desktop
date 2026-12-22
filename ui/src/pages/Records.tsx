@@ -88,7 +88,7 @@ function TrashRow({ item, currency, busy, onRestore }: { item: TrashItem; curren
   const status = item.kind === "orders" ? item.status : null;
   const date = item.date ? `${item.kind === "batches" ? "Arrived " : ""}${day(item.date)}` : null;
   return (
-    <li className="flex items-center justify-between gap-4 rounded-lg border border-fg/10 bg-fg/5 px-4 py-3">
+    <li className="lazy-row flex items-center justify-between gap-4 rounded-lg border border-fg/10 bg-fg/5 px-4 py-3">
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-fg">{title}</p>
         <p className="text-xs text-fg/50">{[...item.details, status, date].filter(Boolean).join(" • ")}</p>

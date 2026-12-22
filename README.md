@@ -60,7 +60,8 @@ npm --prefix ui ci
 ## Where data lives
 
 Everything goes in the OS app-data folder, never next to the exe:
-`%APPDATA%\com.poultryledger.desktop\` — `poultry-ledger.sqlite` (WAL mode) and `logs\` (daily rolling).
+`%APPDATA%\com.poultryledger.desktop\` — `poultry-ledger.sqlite` (WAL mode), `backups\` (daily copies)
+and `logs\` (daily rolling, and one file per crash). Debug builds use the folder in `POULTRY_LEDGER_DATA_DIR` when it is set.
 
 ## Pointing at a server
 
