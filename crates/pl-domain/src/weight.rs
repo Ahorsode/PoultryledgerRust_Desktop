@@ -1,6 +1,5 @@
 //! Weighings (`logWeight` in `dashboard-actions.ts`), recorded from a flock's
-//! quick log. The web has no permission check and no range check; the column
-//! is `Decimal(10, 3)`, so the weight is kept to three decimals and anything
+//! quick log. The web checks no range; the column is `Decimal(10, 3)`, so the weight is kept to three decimals and anything
 //! the column cannot hold fails with the action's message.
 
 use rust_decimal::{Decimal, RoundingStrategy};

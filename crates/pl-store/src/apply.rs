@@ -1127,7 +1127,7 @@ fn health_item_register(
     Ok(a)
 }
 
-/// `updateHealthScheduleStatus`. Like the web, it has no permission check.
+/// `updateHealthScheduleStatus`, by the web's own rule.
 fn schedule_status(tx: &Transaction<'_>, ctx: &AuthContext, a: StatusArgs) -> Result<StatusArgs> {
     let fail = health_rules::STATUS_FAILED;
     let status = health_rules::normalize_status(&a.status);
@@ -1183,7 +1183,7 @@ fn schedule_status(tx: &Transaction<'_>, ctx: &AuthContext, a: StatusArgs) -> Re
     })
 }
 
-/// `deleteHealthSchedule`: removes the row. No permission check on the web either.
+/// `deleteHealthSchedule`: removes the row.
 fn schedule_delete(
     tx: &Transaction<'_>,
     ctx: &AuthContext,
@@ -1205,7 +1205,7 @@ fn schedule_delete(
 
 // ---------------------------------------------------------------- weighings
 
-/// `logWeight`. No permission check on the web either.
+/// `logWeight`.
 fn weight_log(tx: &Transaction<'_>, ctx: &AuthContext, a: WeightLogArgs) -> Result<WeightLogArgs> {
     let a = a.validate()?;
     let fail = weight::LOG_FAILED;

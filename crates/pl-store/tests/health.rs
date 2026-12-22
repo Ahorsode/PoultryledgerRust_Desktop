@@ -384,7 +384,7 @@ fn only_health_editors_may_schedule() {
         ),
         UNAUTHORIZED
     );
-    // The web has no permission check on status changes.
+    // The same rule as the web.
     store
         .run_mutation(&ctx, status(VAX, "s1", CANCELLED))
         .unwrap();

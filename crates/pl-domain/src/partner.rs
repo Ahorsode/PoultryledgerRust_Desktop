@@ -1,8 +1,7 @@
 //! Customers and suppliers (`customer-actions.ts`, `supplier-actions.ts`).
 //!
 //! The web's add form (`PartnerForm`) sends every text field as typed, empty
-//! ones as `""`, and "already owed" as `Number(x) || 0`. `createCustomer` has
-//! no permission check; `createSupplier` needs `customers.edit`.
+//! ones as `""`, and "already owed" as `Number(x) || 0`.
 
 use serde::{Deserialize, Serialize};
 
@@ -67,7 +66,7 @@ impl PartnerCreateArgs {
     }
 }
 
-/// `createSupplier` checks `customers.edit`; `createCustomer` checks nothing.
+/// The same rules as `createCustomer` and `createSupplier`.
 pub fn authorize(ctx: &AuthContext, kind: PartnerKind) -> Result<(), DomainError> {
     match kind {
         PartnerKind::Customer => Ok(()),

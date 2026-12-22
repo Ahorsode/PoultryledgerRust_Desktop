@@ -297,7 +297,7 @@ fn only_inventory_editors_may_add_stock() {
         .run_mutation(&ctx, item("x", "Grower", "1", "FEED"))
         .unwrap_err();
     assert_eq!(err.to_string(), ITEM_UNAUTHORIZED);
-    // Feeding has no permission check on the web, so none here either.
+    // The same rule as the web.
     store
         .run_mutation(&ctx, feeding("f1", Some("maize"), None, "1"))
         .unwrap();

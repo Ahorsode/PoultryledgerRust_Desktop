@@ -125,7 +125,7 @@ prompt's "queued sends" wait too.
 ### Done in P4
 - Schema v7: `customers`, `suppliers`, `orders`, `order_items`, `expenses`, `expense_allocations`, with the
   Postgres names. `orders.invoice_number` stays empty offline; the server's sequence assigns it.
-- Customers and suppliers: `customer.create` (no permission check, as on the web) and `supplier.create`
+- Customers and suppliers: `customer.create` (the same rule as the web) and `supplier.create`
   (needs "edit customers"); old balances keep two decimals. The card lists, the call and profile dialogs and
   both statements read the local tables. Totals count deleted orders and stock items, as the web does.
   The farm's currency follows its country, then its settings, then GHS (`countries.ts` copied from the web).
@@ -289,18 +289,10 @@ option that changes neither the web app nor the live database: the offline core.
   history and still count in FCR and the egg chart. The desktop copies this. It also opens deleted units.
 - **The flock page's quick log for sick birds** has no head-count check, so it can take the count below zero (the
   mortality screen's form checks it). Deaths now ask where the birds died and cannot exceed that count.
-- **`logWeight` has no permission check** and accepts any number, zero and negatives included. The desktop
-  copies this.
-- **Health schedule status changes and deletes have no permission check** on the web
-  (`updateHealthScheduleStatus`, `deleteHealthSchedule`); a worker with view-only health access who calls
-  them directly can complete or delete schedules. The desktop copies this; creating schedules and adding
-  stock do check `health.edit`.
+- **`logWeight` accepts any number**, zero and negatives included. The desktop copies this.
 - **Health stock is matched on exact upper-case categories.** An item added from the feed screen's form
   as "medicine" (lower case, as that form saves it) never shows on the health screen and is not taken
   from stock when a schedule for it is completed. The desktop copies this.
-- **Feeding logs have no permission check** in `createFeedingLog` / `updateFeedingLog` / `deleteFeedingLog`
-  (only the page hides the buttons), and `updateFeedingLog` matches on `id` without the farm. The desktop
-  keeps the missing permission check but scopes edits to the farm.
 - **The FCR card** sums every feeding of an active flock, deleted ones included, and lists deleted flocks
   that are still `active`. The desktop copies this.
 - **Editing or deleting a feeding** does not put the feed back in stock on the web; nor here.
@@ -326,8 +318,6 @@ option that changes neither the web app nor the live database: the offline core.
 - **Customer and supplier totals count deleted records.** `getCustomerStats` adds up every order, and
   `getSupplierStats` every stock item, with no `isDeleted` filter, so deleted sales still count towards
   "Portfolio value" and a customer's "Sales". The desktop copies this for now.
-- **Anyone can add a customer.** `createCustomer` has no permission check (only the button is hidden),
-  while `createSupplier` needs "edit customers". The desktop copies this.
 - **Supplier "Orders" are stock items.** The supplier card's "Orders" and "Total paid" count the stock
   items linked to the supplier (level × cost), not purchases or expenses; the statement also lists
   expenses. The desktop copies this.
@@ -375,12 +365,8 @@ option that changes neither the web app nor the live database: the offline core.
   The desktop copies this.
 - **Records made without an account**: should signing in offer to move them to the farm on the website? The outbox has every
   change, so it can be done once the server takes all kinds.
-- **Some of the website's actions check no permission.** Their buttons are hidden, but the actions themselves let any
-  signed-in member of the farm change an order's status, edit or delete feedings, change or delete vaccine and medicine
-  schedules, add customers and feed recipes, and log weights. Farm and sales settings too; for the desktop those are limited
-  to the owner and managers. Some also find records by id without checking the farm (`updateFeedingLog`,
-  `deleteFeedingLog`, `restoreFeedingLog`): someone from another farm who knows an id could change it on the website. The
-  desktop's pushes check the farm first. Worth fixing on the website.
+- **Permissions**: where the website's pages and its server disagree, the desktop follows the server. The list is kept
+  privately by the owner, not in this public repository.
 - **Does a paid plan include the desktop app?** The web has both a farm plan and a separate licence per computer (a new
   one starts with 30 days). The signed licence carries both dates; which one makes the app read-only is not decided. For now the farm plan does.
 - **Some of the web's colours are hard to read** for people with weak sight: white on green buttons (3.8:1), green
