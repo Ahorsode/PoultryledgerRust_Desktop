@@ -31,7 +31,7 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/sales/customers/[id]/statement` | P4 | 4ef981a | done | orders newest first with items and discounts; PDF button disabled as on the web |
 | `/dashboard/suppliers` | P4 | 4ef981a | done | same cards with supplier wording; totals from stock items (level × cost); no SUPPLIERS plan gate offline |
 | `/dashboard/suppliers/[id]/statement` | P4 | 4ef981a | done | stock items and expenses merged, newest first |
-| `/dashboard/finance` | P4 | 4ef981a | todo | expenses, allocation rules, financial transactions |
+| `/dashboard/finance` | P4 | 4ef981a | done | totals, filters, outstanding balances, ledger (entries and expenses, 50 at a time), new entry with split across flocks (evenly, by birds, by hand), settle, delete with reason; flock buying-cost and health-price prompts and the health expense backfill; no narrow-screen card list, no FINANCE plan gate offline |
 | `/dashboard/analytics/compare` | P5 | 4ef981a | todo | |
 | `/dashboard/reports` | P5 | 4ef981a | todo | + PDF export (`/api/reports/pdf`) |
 | `/dashboard/team` | P6 | 4ef981a | todo | read offline, edit online |

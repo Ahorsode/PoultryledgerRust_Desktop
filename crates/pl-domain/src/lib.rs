@@ -7,6 +7,9 @@ pub mod access;
 pub mod eggs;
 pub mod error;
 pub mod feed;
+pub mod finance;
+/// Re-exported so the store does not need its own `rust_decimal` dependency.
+pub use rust_decimal::Decimal;
 pub mod flock;
 pub mod health;
 pub mod house;

@@ -2,6 +2,7 @@
 //! come from the args, so replaying a pending mutation after a pull gives the
 //! same rows. Rules and messages follow the web server actions.
 
+use crate::apply_finance as fin;
 use crate::health;
 use pl_domain::access::AuthContext;
 use pl_domain::eggs::{self, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
@@ -36,7 +37,7 @@ pub enum ApplyError {
 pub(crate) type Result<T> = std::result::Result<T, ApplyError>;
 
 /// Runs SQL; any database error becomes the web's generic message for that action.
-fn or_fail<T>(r: rusqlite::Result<T>, message: &str) -> Result<T> {
+pub(crate) fn or_fail<T>(r: rusqlite::Result<T>, message: &str) -> Result<T> {
     r.map_err(|e| {
         tracing::warn!(error = %e, "{message}");
         DomainError::failed(message).into()
@@ -88,6 +89,17 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         }
         Mutation::SupplierCreate(a) => {
             Mutation::SupplierCreate(partner_create(tx, ctx, PartnerKind::Supplier, a)?)
+        }
+        Mutation::ExpenseCreate(a) => Mutation::ExpenseCreate(fin::expense_create(tx, ctx, a)?),
+        Mutation::LedgerCreate(a) => Mutation::LedgerCreate(fin::ledger_create(tx, ctx, a)?),
+        Mutation::LedgerSettle(a) => Mutation::LedgerSettle(fin::ledger_settle(tx, ctx, a)?),
+        Mutation::LedgerDelete(a) => Mutation::LedgerDelete(fin::ledger_delete(tx, ctx, a)?),
+        Mutation::BatchFinancials(a) => {
+            Mutation::BatchFinancials(fin::batch_financials(tx, ctx, a)?)
+        }
+        Mutation::HealthItemCost(a) => Mutation::HealthItemCost(fin::health_item_cost(tx, ctx, a)?),
+        Mutation::HealthExpenseRepair(a) => {
+            Mutation::HealthExpenseRepair(fin::health_expense_repair(tx, ctx, a)?)
         }
     })
 }

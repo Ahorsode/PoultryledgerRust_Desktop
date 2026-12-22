@@ -85,6 +85,12 @@ pub fn run() {
             commands::partners_list,
             commands::partner_statement,
             commands::partner_create,
+            commands::finance_data,
+            commands::ledger_create,
+            commands::ledger_settle,
+            commands::ledger_delete,
+            commands::batch_financials,
+            commands::health_item_cost,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Poultry Ledger");

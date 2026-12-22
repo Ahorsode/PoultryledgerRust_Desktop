@@ -2,7 +2,7 @@
 // flocks/flock-ui.tsx, ui/Dialog.tsx) so the desktop looks the same.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, ChevronDown, Loader2, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Loader2, X } from "lucide-react";
 import { cn } from "../lib/format";
 
 export const fieldStyles = {
@@ -164,12 +164,14 @@ export function Select({
   error,
   options,
   className,
+  children,
   ...props
 }: React.SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
   hint?: string;
   error?: string | null;
-  options: Array<{ label: string; value: string }>;
+  /** Or pass `<option>` / `<optgroup>` children. */
+  options?: Array<{ label: string; value: string }>;
 }) {
   const id = useId();
   return (
@@ -180,11 +182,13 @@ export function Select({
         className={cn(fieldStyles.control, error && fieldStyles.controlInvalid, className)}
         {...props}
       >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {options
+          ? options.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))
+          : children}
       </select>
     </FieldShell>
   );
@@ -281,9 +285,10 @@ export function FormError({ children }: { children: ReactNode }) {
 }
 
 /** The web's FormSummary / FormSummaryRow: totals under a form. */
-export function FormSummary({ children }: { children: ReactNode }) {
+export function FormSummary({ title, children }: { title?: ReactNode; children: ReactNode }) {
   return (
     <div className="rounded-xl border border-fg/[0.08] bg-tile px-4 py-3">
+      {title ? <p className="mb-2 text-[13px] font-medium leading-5 text-fg-3">{title}</p> : null}
       <dl className="space-y-1.5">{children}</dl>
     </div>
   );
@@ -309,8 +314,13 @@ export function FormRow({ children }: { children: ReactNode }) {
   return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>;
 }
 
-export function FormActions({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col-reverse gap-2 border-t border-fg/[0.08] pt-4 sm:flex-row sm:justify-end">{children}</div>;
+export function FormActions({ note, children }: { note?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col-reverse gap-2 border-t border-fg/[0.08] pt-4 sm:flex-row sm:items-center sm:justify-end">
+      {note ? <div className="min-w-0 flex-1 text-[13px] leading-5 text-fg-3">{note}</div> : null}
+      {children}
+    </div>
+  );
 }
 
 /** Open dialogs, topmost last: Escape closes only the top one. */
@@ -324,6 +334,7 @@ export function Dialog({
   description,
   busy,
   wide,
+  size,
   children,
 }: {
   isOpen: boolean;
@@ -333,6 +344,8 @@ export function Dialog({
   busy?: boolean;
   /** The web's `className="max-w-3xl"` dialogs. */
   wide?: boolean;
+  /** The web's `max-w-md` / `max-w-2xl` dialogs. */
+  size?: "md" | "2xl";
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -371,7 +384,7 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={cn("relative flex max-h-[90vh] w-full flex-col", wide ? "max-w-3xl" : "max-w-lg",
+        className={cn("relative flex max-h-[90vh] w-full flex-col", wide ? "max-w-3xl" : size === "md" ? "max-w-md" : size === "2xl" ? "max-w-2xl" : "max-w-lg",
           " overflow-hidden rounded-xl border border-fg/[0.08] bg-card shadow-2xl")}
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-fg/[0.08] py-3 pl-5 pr-3">
@@ -520,8 +533,16 @@ export function Textarea({
 }
 
 /** `MoreDetails`: optional fields, folded away until asked for. The fields stay in the form either way. */
-export function MoreDetails({ label = "More details", children }: { label?: ReactNode; children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function MoreDetails({
+  label = "More details",
+  defaultOpen = false,
+  children,
+}: {
+  label?: ReactNode;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
   const panelId = useId();
   return (
     <div className="rounded-xl border border-fg/[0.08]">
@@ -543,5 +564,89 @@ export function MoreDetails({ label = "More details", children }: { label?: Reac
         {children}
       </div>
     </div>
+  );
+}
+
+/** The web's `OptionCards`: a radio group drawn as cards. */
+export function OptionCards<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  cols = 2,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: Array<{ value: T; label: string; description?: string; icon?: ReactNode }>;
+  cols?: 2 | 3;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <p className={fieldStyles.label}>{label}</p>
+      <div role="radiogroup" aria-label={label} className={cn("grid grid-cols-1 gap-2", cols === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+        {options.map((option) => {
+          const selected = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => onChange(option.value)}
+              className={cn(
+                "flex min-h-12 w-full items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors duration-150",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+                selected ? "border-accent bg-accent/10" : "border-fg/[0.14] bg-page hover:border-fg/25",
+              )}
+            >
+              {option.icon ? <span className={cn("mt-0.5 shrink-0", selected ? "text-accent" : "text-fg-3")}>{option.icon}</span> : null}
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold leading-5 text-fg">{option.label}</span>
+                {option.description ? <span className="mt-0.5 block text-[13px] leading-5 text-fg-2">{option.description}</span> : null}
+              </span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
+                  selected ? "border-accent bg-accent text-accent-fg" : "border-fg/25",
+                )}
+              >
+                {selected ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** The web's `FormSteps`: where a multi-step form is. */
+export function FormSteps({ steps, current }: { steps: Array<{ id: string; label: string }>; current: number }) {
+  return (
+    <nav aria-label="Progress">
+      <ol className="flex items-center gap-2">
+        {steps.map((step, index) => {
+          const done = index < current;
+          const isCurrent = index === current;
+          return (
+            <li key={step.id} className="min-w-0 flex-1" aria-current={isCurrent ? "step" : undefined}>
+              <span
+                className={cn(
+                  "flex h-9 w-full items-center justify-center gap-2 rounded-lg border px-3 text-[13px] transition-colors duration-150",
+                  isCurrent && "border-accent bg-accent font-semibold text-accent-fg",
+                  done && "border-accent/40 bg-accent/10 font-medium text-accent",
+                  !isCurrent && !done && "border-fg/[0.08] bg-transparent text-fg-3",
+                )}
+              >
+                {done ? <Check className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" /> : <span className="tabular-nums">{index + 1}</span>}
+                <span className="truncate">{step.label}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }

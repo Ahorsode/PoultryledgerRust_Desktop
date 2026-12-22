@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, ShieldAlert, Truck, Users, Wheat, XCircle } from "lucide-react";
+import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggLogView } from "./bindings/EggLogView";
 import type { EggSettingsView } from "./bindings/EggSettingsView";
@@ -12,6 +12,7 @@ import type { LivestockCatalog } from "./bindings/LivestockCatalog";
 import type { MortalityLogView } from "./bindings/MortalityLogView";
 import type { MortalityReason } from "./bindings/MortalityReason";
 import type { PartnerStatView } from "./bindings/PartnerStatView";
+import type { FinanceData } from "./bindings/FinanceData";
 import type { Session } from "./bindings/Session";
 import type { SyncStatus } from "./bindings/SyncStatus";
 import { api, errorMessage } from "./lib/commands";
@@ -28,8 +29,9 @@ import MortalityPage from "./pages/Mortality";
 import QuarantinePage from "./pages/Quarantine";
 import PartnersPage from "./pages/Partners";
 import PartnerStatementPage from "./pages/PartnerStatement";
+import FinancePage from "./pages/Finance";
 
-type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "customers" | "suppliers";
+type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "customers" | "suppliers" | "finance";
 
 type NavItem = {
   page: Page;
@@ -68,6 +70,13 @@ const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
         canView: (s) => s.canViewCustomers,
       },
       { page: "suppliers", label: "Suppliers", Icon: Truck, roles: ["OWNER", "MANAGER", "ACCOUNTANT"], canView: (s) => s.canViewCustomers },
+      {
+        page: "finance",
+        label: "Finance Control",
+        Icon: Wallet,
+        roles: ["OWNER", "MANAGER", "ACCOUNTANT", "FINANCE_OFFICER"],
+        canView: (s) => s.canViewFinance,
+      },
     ],
   },
 ];
@@ -89,6 +98,7 @@ type Data = {
   health: HealthData;
   customers: PartnerStatView[];
   suppliers: PartnerStatView[];
+  finance: FinanceData;
 };
 
 /** The web's /dashboard/unauthorized screen. */
@@ -133,7 +143,7 @@ export default function App() {
 
   const load = useCallback(async () => {
     try {
-      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health, customers, suppliers] =
+      const [info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health, customers, suppliers, finance] =
         await Promise.all([
         api.appInfo(),
         api.session(),
@@ -150,8 +160,26 @@ export default function App() {
         api.healthData(),
         api.partnersList("CUSTOMER"),
         api.partnersList("SUPPLIER"),
+        api.financeData(),
       ]);
-      setData({ info, session, sync, houses, flocks, catalog, reasons, mortality, rooms, eggSettings, eggs, feed, health, customers, suppliers });
+      setData({
+        info,
+        session,
+        sync,
+        houses,
+        flocks,
+        catalog,
+        reasons,
+        mortality,
+        rooms,
+        eggSettings,
+        eggs,
+        feed,
+        health,
+        customers,
+        suppliers,
+        finance,
+      });
       setError(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -288,6 +316,8 @@ export default function App() {
                 onChanged={load}
                 onOpenStatement={setPartnerId}
               />
+            ) : page === "finance" ? (
+              <FinancePage data={data.finance} currency={currency} canEdit={session.canEditFinance} onChanged={load} />
             ) : page === "health" ? (
               <HealthPage data={data.health} flocks={data.flocks} canEdit={session.canEditHealth} onChanged={load} />
             ) : page === "mortality" ? (

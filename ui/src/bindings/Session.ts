@@ -15,7 +15,7 @@ canEditHouses: boolean,
 /**
  * Owner or MANAGER membership: what the house actions really require.
  */
-canManageHouses: boolean, canViewFlocks: boolean, canEditFlocks: boolean, canViewMortality: boolean, canEditMortality: boolean, canViewEggs: boolean, canEditEggs: boolean, canViewFeeding: boolean, canEditFeeding: boolean, canEditInventory: boolean, canViewHealth: boolean, canEditHealth: boolean, canViewCustomers: boolean, canEditCustomers: boolean, 
+canManageHouses: boolean, canViewFlocks: boolean, canEditFlocks: boolean, canViewMortality: boolean, canEditMortality: boolean, canViewEggs: boolean, canEditEggs: boolean, canViewFeeding: boolean, canEditFeeding: boolean, canEditInventory: boolean, canViewHealth: boolean, canEditHealth: boolean, canViewCustomers: boolean, canEditCustomers: boolean, canViewFinance: boolean, canEditFinance: boolean, 
 /**
  * `farms.country`: when set, it decides the currency (`getFarmMoney`).
  */

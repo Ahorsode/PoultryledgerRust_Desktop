@@ -12,6 +12,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V5_FEED),
         M::up(V6_HEALTH),
         M::up(V7_COMMERCE),
+        M::up(V8_LEDGER),
     ])
 }
 
@@ -474,4 +475,50 @@ CREATE TABLE expense_allocations (
 );
 CREATE INDEX expense_allocations_batch ON expense_allocations (batch_id);
 CREATE INDEX expense_allocations_farm ON expense_allocations (farm_id);
+"#;
+
+/// P4: the Finance hub's ledger and the audit notes its actions leave.
+const V8_LEDGER: &str = r#"
+CREATE TABLE financial_transactions (
+    id                  TEXT PRIMARY KEY,
+    farm_id             TEXT NOT NULL REFERENCES farms (id) ON DELETE CASCADE,
+    user_id             TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    order_id            TEXT UNIQUE REFERENCES orders (id),
+    customer_id         TEXT REFERENCES customers (id),
+    type                TEXT NOT NULL,
+    category            TEXT NOT NULL,
+    amount              TEXT NOT NULL,
+    deposit_amount      TEXT NOT NULL DEFAULT '0',
+    outstanding_credit  TEXT NOT NULL DEFAULT '0',
+    payment_status      TEXT NOT NULL,
+    payment_method      TEXT NOT NULL,
+    reference_num       TEXT,
+    transaction_date    TEXT NOT NULL,
+    description         TEXT,
+    is_deleted          INTEGER NOT NULL DEFAULT 0,
+    deleted_at          TEXT,
+    settled_at          TEXT,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+CREATE INDEX financial_transactions_farm_type_date ON financial_transactions (farm_id, type, transaction_date);
+CREATE INDEX financial_transactions_customer ON financial_transactions (customer_id);
+
+CREATE TABLE audit_logs (
+    id              TEXT PRIMARY KEY,
+    table_name      TEXT NOT NULL,
+    record_id       TEXT NOT NULL,
+    attribute_name  TEXT NOT NULL,
+    old_value       TEXT,
+    new_value       TEXT,
+    reason          TEXT,
+    user_id         TEXT NOT NULL REFERENCES users (id),
+    farm_id         TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    action_type     TEXT,
+    description     TEXT,
+    metadata        TEXT
+);
+CREATE INDEX audit_logs_farm ON audit_logs (farm_id, created_at);
+CREATE INDEX audit_logs_user ON audit_logs (user_id);
 "#;

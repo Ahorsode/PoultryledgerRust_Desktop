@@ -8,6 +8,10 @@ use crate::feed::{
     FeedingCreateArgs, FeedingDeleteArgs, FeedingUpdateArgs, FormulationCreateArgs,
     InventoryCreateArgs,
 };
+use crate::finance::{
+    BatchFinancialsArgs, ExpenseCreateArgs, HealthExpenseRepairArgs, HealthItemCostArgs,
+    LedgerCreateArgs, LedgerDeleteArgs, LedgerSettleArgs,
+};
 use crate::flock::{FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use crate::health::{ItemRegisterArgs, ScheduleDeleteArgs, SchedulesCreateArgs, StatusArgs};
 use crate::house::{HouseArgs, HouseDeleteArgs};
@@ -72,6 +76,20 @@ pub enum Mutation {
     CustomerCreate(PartnerCreateArgs),
     #[serde(rename = "supplier.create")]
     SupplierCreate(PartnerCreateArgs),
+    #[serde(rename = "expense.create")]
+    ExpenseCreate(ExpenseCreateArgs),
+    #[serde(rename = "financial_transaction.create")]
+    LedgerCreate(LedgerCreateArgs),
+    #[serde(rename = "financial_transaction.settle")]
+    LedgerSettle(LedgerSettleArgs),
+    #[serde(rename = "financial_transaction.delete")]
+    LedgerDelete(LedgerDeleteArgs),
+    #[serde(rename = "batch.financials")]
+    BatchFinancials(BatchFinancialsArgs),
+    #[serde(rename = "health_item.cost")]
+    HealthItemCost(HealthItemCostArgs),
+    #[serde(rename = "health_stock_expense.repair")]
+    HealthExpenseRepair(HealthExpenseRepairArgs),
 }
 
 impl Mutation {
@@ -103,6 +121,13 @@ impl Mutation {
             Mutation::WeightLog(_) => "weight.log",
             Mutation::CustomerCreate(_) => "customer.create",
             Mutation::SupplierCreate(_) => "supplier.create",
+            Mutation::ExpenseCreate(_) => "expense.create",
+            Mutation::LedgerCreate(_) => "financial_transaction.create",
+            Mutation::LedgerSettle(_) => "financial_transaction.settle",
+            Mutation::LedgerDelete(_) => "financial_transaction.delete",
+            Mutation::BatchFinancials(_) => "batch.financials",
+            Mutation::HealthItemCost(_) => "health_item.cost",
+            Mutation::HealthExpenseRepair(_) => "health_stock_expense.repair",
         }
     }
 

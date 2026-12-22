@@ -11,9 +11,14 @@
   The farm's currency follows its country, then its settings, then GHS (`countries.ts` copied from the web).
 - The sidebar now has the web's "Farm" and "Business" groups, and shows each item only to the roles the
   web lists for it.
+- Finance hub: schema v8 (`financial_transactions`, `audit_logs`). `expense.create` (with the split across
+  flocks in `expense_allocations`), `financial_transaction.create` / `.settle` / `.delete`,
+  `batch.financials` (a flock's buying cost, logged as expenses), `health_item.cost` and
+  `health_stock_expense.repair` (the purchase expense for priced health stock). Each writes the audit note
+  the web writes. The web has no expenses page of its own; expenses are listed and added in the hub.
 
 ### Next in P4
-Expenses, then inventory, then sales and orders, then finance and the flock page's money parts.
+Inventory, then sales and orders, then the flock page's money parts (they need sales and expenses).
 
 ## P3 – Daily operations (offline, done)
 
@@ -148,6 +153,16 @@ option that changes neither the web app nor the live database: the offline core.
 - **Supplier "Orders" are stock items.** The supplier card's "Orders" and "Total paid" count the stock
   items linked to the supplier (level × cost), not purchases or expenses; the statement also lists
   expenses. The desktop copies this.
+- **"It cost nothing" never stops the flock cost prompt.** The prompt saves 0.001 as the flock's buying
+  cost, but the column keeps two decimals, so it is stored as 0 and the flock is asked about again on the
+  next visit; it also logs a 0.00 "Initial cost" expense each time. The desktop copies this.
+- **Finance dates are read as UTC.** The hub's "Date and time" field is sent without a time zone and the
+  server reads it as UTC, so outside UTC+0 the stored time is off by the farm's offset (no change in
+  Ghana). The desktop reads it the same way.
+- **A health price with nothing to bill** is saved but reported as an error ("Could not log expense…"),
+  because the web's action returns the error without undoing the price. The desktop does the same.
+- **Audit notes format money with commas** ("GHS 1,200.00"); the web uses the currency's home style
+  (for example "EUR 1.200,00"). Only the note text differs.
 - **Server side of sync.** The owner said this project builds only the desktop app and uses the web app
   (`poultry-pms`) as the blueprint, so the web repo is not being changed. The prompt's P1 (migrations,
   `/api/desktop/*` endpoints, Ed25519 license blob) lives in the web app. Options: (a) allow those additive

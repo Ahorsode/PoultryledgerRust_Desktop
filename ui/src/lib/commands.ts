@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { FlockDetailView } from "../bindings/FlockDetailView";
 import type { PartnerInput } from "../bindings/PartnerInput";
+import type { FinanceData } from "../bindings/FinanceData";
+import type { LedgerInput } from "../bindings/LedgerInput";
+import type { BatchFinancialsInput } from "../bindings/BatchFinancialsInput";
 import type { PartnerStatView } from "../bindings/PartnerStatView";
 import type { StatementView } from "../bindings/StatementView";
 import type { AppInfo } from "../bindings/AppInfo";
@@ -100,4 +103,12 @@ export const api = {
   partnerStatement: (kind: "CUSTOMER" | "SUPPLIER", id: string) =>
     invoke<StatementView | null>("partner_statement", { kind, id }),
   partnerCreate: (kind: "CUSTOMER" | "SUPPLIER", input: PartnerInput) => invoke<Saved>("partner_create", { kind, input }),
+
+  financeData: () => invoke<FinanceData>("finance_data"),
+  ledgerCreate: (input: LedgerInput) => invoke<Saved>("ledger_create", { input }),
+  ledgerSettle: (id: string, referenceNum: string, currency: string) =>
+    invoke<void>("ledger_settle", { id, referenceNum, currency }),
+  ledgerDelete: (id: string, reason: string) => invoke<void>("ledger_delete", { id, reason }),
+  batchFinancials: (input: BatchFinancialsInput) => invoke<void>("batch_financials", { input }),
+  healthItemCost: (inventoryId: string, costPerUnit: string) => invoke<void>("health_item_cost", { inventoryId, costPerUnit }),
 };

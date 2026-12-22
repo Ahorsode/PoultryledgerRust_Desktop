@@ -8,6 +8,11 @@ use pl_domain::feed::{
     self, FeedType, FeedingCreateArgs, FeedingDeleteArgs, FeedingUpdateArgs, FormulationCreateArgs,
     IngredientArgs, InventoryCreateArgs,
 };
+use pl_domain::finance::{
+    self, AllocationInput, AllocationMode, BatchFinancialsArgs, ExpenseCreateArgs,
+    HealthExpenseRepairArgs, HealthItemCostArgs, LedgerCreateArgs, LedgerDeleteArgs,
+    LedgerSettleArgs, OtherCost,
+};
 use pl_domain::flock::{
     FlockCreateArgs, FlockDeleteArgs, FlockUpdateArgs, GROWTH_TARGET_OPTIONS, STATUS_OPTIONS,
 };
@@ -24,7 +29,7 @@ use pl_domain::mortality::{
 };
 use pl_domain::partner::{PartnerCreateArgs, PartnerKind};
 use pl_domain::weight::WeightLogArgs;
-use pl_domain::{new_id, time, DomainError, Mutation};
+use pl_domain::{new_id, time, Decimal, DomainError, Mutation};
 use pl_store::apply::ApplyError;
 use pl_store::outbox::OutboxCounts;
 use pl_store::partners::{PartnerStatView, StatementView};
@@ -149,6 +154,8 @@ pub struct Session {
     pub can_edit_health: bool,
     pub can_view_customers: bool,
     pub can_edit_customers: bool,
+    pub can_view_finance: bool,
+    pub can_edit_finance: bool,
     /// `farms.country`: when set, it decides the currency (`getFarmMoney`).
     pub farm_country: Option<String>,
     /// `farm_settings.currency`, used when the farm has no country.
@@ -204,6 +211,8 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_edit_health: ctx.can(Module::Health, Action::Edit),
             can_view_customers: ctx.can(Module::Customers, Action::View),
             can_edit_customers: ctx.can(Module::Customers, Action::Edit),
+            can_view_finance: ctx.can(Module::Finance, Action::View),
+            can_edit_finance: ctx.can(Module::Finance, Action::Edit),
             farm_country,
             settings_currency,
         })
@@ -1258,5 +1267,333 @@ pub fn partner_create(state: State<'_, AppState>, kind: String, input: PartnerIn
         };
         store.run_mutation(ctx, m)?;
         Ok(Saved { id })
+    })
+}
+
+// ---------------------------------------------------------------- finance
+
+/// Everything the Finance hub shows (finance `page.tsx`).
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FinanceData {
+    pub ledger: Vec<pl_store::finance::LedgerEntryView>,
+    /// Asked about only when the person can edit finance.
+    pub missing_cost_batches: Vec<pl_store::finance::MissingCostBatchView>,
+    pub missing_health_costs: Vec<pl_store::finance::MissingCostHealthItemView>,
+    /// For "Split across flocks" (`getActiveExpenseAllocationBatches`).
+    pub allocation_batches: Vec<pl_store::finance::AllocationBatchView>,
+}
+
+/// The hub's data. Like the web page, it first backfills the purchase expense
+/// of priced health stock that has none (`repairMissingHealthStockExpenses`).
+#[tauri::command]
+pub fn finance_data(state: State<'_, AppState>) -> Res<FinanceData> {
+    with_store(&state, |store, ctx| {
+        let can_edit = ctx.can(Module::Finance, Action::Edit);
+        if can_edit {
+            let todo =
+                pl_store::finance::health_expense_repair_candidates(store.conn(), &ctx.farm_id)?;
+            if !todo.is_empty() {
+                store.run_mutation(
+                    ctx,
+                    Mutation::HealthExpenseRepair(HealthExpenseRepairArgs {
+                        items: todo.into_iter().map(|id| (id, new_id())).collect(),
+                        at: time::now(),
+                    }),
+                )?;
+            }
+        }
+        let conn = store.conn();
+        let farm = &ctx.farm_id;
+        Ok(FinanceData {
+            ledger: if ctx.can(Module::Finance, Action::View) {
+                pl_store::finance::ledger(conn, farm)?
+            } else {
+                Vec::new()
+            },
+            missing_cost_batches: if can_edit {
+                pl_store::finance::missing_cost_batches(conn, farm)?
+            } else {
+                Vec::new()
+            },
+            missing_health_costs: if can_edit {
+                pl_store::finance::health_items_missing_cost(conn, farm)?
+            } else {
+                Vec::new()
+            },
+            allocation_batches: if can_edit {
+                pl_store::finance::allocation_batches(conn, farm)?
+            } else {
+                Vec::new()
+            },
+        })
+    })
+}
+
+/// One flock's share, as the split dialog sends it.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct AllocationShare {
+    pub batch_id: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub percentage: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub amount: Option<String>,
+}
+
+fn decimal_or_zero(text: &str) -> Money {
+    Money::from_db_text(text.trim()).unwrap_or(Money::ZERO)
+}
+
+fn allocation_inputs(rows: Vec<AllocationShare>) -> Vec<AllocationInput> {
+    rows.into_iter()
+        .map(|r| AllocationInput {
+            batch_id: r.batch_id,
+            percentage: r.percentage.as_deref().map(decimal_or_zero),
+            amount: r.amount.as_deref().map(decimal_or_zero),
+        })
+        .collect()
+}
+
+fn allocation_mode(mode: Option<&str>) -> Option<AllocationMode> {
+    match mode {
+        Some("PERCENTAGE") => Some(AllocationMode::Percentage),
+        Some("AMOUNT") => Some(AllocationMode::Amount),
+        _ => None,
+    }
+}
+
+/// The hub's "Add money in or out" form.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LedgerInput {
+    /// REVENUE or EXPENSE.
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub category: String,
+    pub amount: String,
+    pub payment_status: String,
+    pub payment_method: String,
+    pub reference_num: String,
+    /// The `datetime-local` value.
+    pub transaction_date: String,
+    pub description: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub allocation_mode: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub allocations: Option<Vec<AllocationShare>>,
+    /// The farm's currency, for the audit note.
+    pub currency: String,
+}
+
+/// `createFinancialTransaction`: money out split across flocks becomes an
+/// expense (`createExpense`); everything else is a ledger entry.
+#[tauri::command]
+pub fn ledger_create(state: State<'_, AppState>, input: LedgerInput) -> Res<Saved> {
+    let amount = decimal_or_zero(&input.amount);
+    let allocations = allocation_inputs(input.allocations.unwrap_or_default());
+    let mode = allocation_mode(input.allocation_mode.as_deref());
+    with_store(&state, |store, ctx| {
+        if !ctx.can(Module::Finance, Action::Edit) {
+            return Err(CommandError::msg(finance::LEDGER_UNAUTHORIZED));
+        }
+        if amount.0 <= Decimal::ZERO {
+            return Err(CommandError::msg(finance::AMOUNT_POSITIVE));
+        }
+        if !allocations.is_empty() && mode.is_none() {
+            return Err(CommandError::msg(finance::CHOOSE_LEDGER_MODE));
+        }
+        let id = new_id();
+        let at = time::now();
+        let optional = |s: &str| (!s.is_empty()).then(|| s.to_string());
+        if !allocations.is_empty() && input.kind == "EXPENSE" {
+            let payment_note = format!(
+                "Payment: {} · {}",
+                input.payment_method, input.payment_status
+            );
+            let description = [input.description.trim(), payment_note.as_str()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" | ");
+            let args = ExpenseCreateArgs {
+                id: id.clone(),
+                amount,
+                category: finance::ledger_category_to_expense(&input.category).into(),
+                description: Some(description),
+                reference: optional(&input.reference_num),
+                expense_date: optional(&input.transaction_date),
+                supplier_id: None,
+                allocation_mode: mode,
+                allocation_ids: allocations.iter().map(|_| new_id()).collect(),
+                allocations,
+                at,
+            };
+            store.run_mutation(ctx, Mutation::ExpenseCreate(args))?;
+            return Ok(Saved { id });
+        }
+        store.run_mutation(
+            ctx,
+            Mutation::LedgerCreate(LedgerCreateArgs {
+                id: id.clone(),
+                kind: input.kind,
+                category: input.category,
+                amount,
+                payment_status: input.payment_status,
+                payment_method: input.payment_method,
+                reference_num: optional(&input.reference_num),
+                transaction_date: optional(&input.transaction_date),
+                description: optional(&input.description),
+                allocation_mode: mode,
+                allocations,
+                currency: input.currency,
+                audit_id: new_id(),
+                at,
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+#[tauri::command]
+pub fn ledger_settle(
+    state: State<'_, AppState>,
+    id: String,
+    reference_num: String,
+    currency: String,
+) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::LedgerSettle(LedgerSettleArgs {
+                id,
+                reference_num: (!reference_num.is_empty()).then_some(reference_num),
+                currency,
+                audit_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn ledger_delete(state: State<'_, AppState>, id: String, reason: String) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::LedgerDelete(LedgerDeleteArgs {
+                id,
+                reason,
+                delete_log_id: new_id(),
+                audit_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+/// One "Other costs" line.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OtherCostInput {
+    pub label: String,
+    pub amount: String,
+}
+
+/// `MissingCostPrompt` → `updateBatchFinancials`.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BatchFinancialsInput {
+    pub batch_id: String,
+    /// Price for one × head count, as the prompt works it out.
+    pub actual_cost: String,
+    pub carriage_inward: String,
+    pub other_expenses: Vec<OtherCostInput>,
+}
+
+#[tauri::command]
+pub fn batch_financials(state: State<'_, AppState>, input: BatchFinancialsInput) -> Res<()> {
+    let other: Vec<OtherCost> = input
+        .other_expenses
+        .into_iter()
+        .map(|o| OtherCost {
+            label: o.label,
+            amount: decimal_or_zero(&o.amount),
+        })
+        .collect();
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::BatchFinancials(BatchFinancialsArgs {
+                id: input.batch_id,
+                actual_cost: decimal_or_zero(&input.actual_cost),
+                carriage_inward: decimal_or_zero(&input.carriage_inward),
+                expense_ids: (0..other.len() + 2).map(|_| new_id()).collect(),
+                other_expenses: other,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+/// `setHealthItemCost`. As on the web, a price with nothing to bill is saved
+/// but reported as an error.
+#[tauri::command]
+pub fn health_item_cost(
+    state: State<'_, AppState>,
+    inventory_id: String,
+    cost_per_unit: String,
+) -> Res<()> {
+    let Ok(cost) = Money::from_db_text(cost_per_unit.trim()) else {
+        return Err(CommandError::msg(finance::VALID_COST));
+    };
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::HealthItemCost(HealthItemCostArgs {
+                inventory_id: inventory_id.clone(),
+                cost_per_unit: cost,
+                expense_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        if cost.0 > Decimal::ZERO {
+            let (name, stock): (String, Option<String>) = store
+                .conn()
+                .query_row(
+                    r#"SELECT "itemName", "stockLevel" FROM inventory WHERE id = ?1"#,
+                    [&inventory_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .map_err(pl_store::StoreError::from)?;
+            let stock = stock
+                .and_then(|s| Money::from_db_text(&s).ok())
+                .unwrap_or(Money::ZERO);
+            let qty = pl_store::apply_finance::health_billable_quantity(
+                store.conn(),
+                &ctx.farm_id,
+                &name,
+                stock.0,
+            )
+            .map_err(pl_store::StoreError::from)?;
+            if cost.0 * qty <= Decimal::ZERO {
+                return Err(CommandError::msg(format!(
+                    "Could not log expense for \"{name}\" — no stock or scheduled doses to price."
+                )));
+            }
+        }
+        Ok(())
     })
 }
