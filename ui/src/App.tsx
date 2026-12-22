@@ -1,6 +1,7 @@
 import logo from "./assets/logo.png";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Banknote, BarChart3, Bird, CloudOff, Egg, FileText, HeartPulse, Home, Inbox, LayoutDashboard, LayoutGrid, Settings, ShieldCheck, User, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
+import { Activity, Banknote, BarChart3, Bird, Egg, FileText, HeartPulse, Home, Inbox, LayoutDashboard, LayoutGrid, Settings, ShieldCheck, User, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
+import type { AccountState } from "./bindings/AccountState";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggSaleView } from "./bindings/EggSaleView";
 import type { EggLogView } from "./bindings/EggLogView";
@@ -19,6 +20,7 @@ import type { Session } from "./bindings/Session";
 import type { SyncStatus } from "./bindings/SyncStatus";
 import { api, errorMessage } from "./lib/commands";
 import { farmCurrency } from "./lib/countries";
+import { useAppEvent } from "./lib/events";
 import { cn } from "./lib/format";
 import { ToastProvider } from "./components/toast";
 import DashboardPage from "./pages/Dashboard";
@@ -30,6 +32,7 @@ import { AuditPage, TrashPage } from "./pages/Records";
 import { ProfilePage, TeamPage } from "./pages/Account";
 import InboxPage from "./pages/Inbox";
 import { takenLabel } from "./pages/Backup";
+import { SyncCorner, SyncDialog } from "./pages/SyncPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import HousesPage from "./pages/Houses";
 import FlocksPage from "./pages/Flocks";
@@ -214,9 +217,41 @@ function NavItem({ active, onClick, icon, label }: { active: boolean; onClick: (
   );
 }
 
-export default function App() {
+/** Pages that read their own records: after a sync they are opened afresh. */
+const SELF_LOADING: Page[] = [
+  "compare", "inbox", "team", "audit", "trash", "flock-reports", "egg-analytics", "feed-analytics", "sales-analytics",
+  "flocks", "customers", "suppliers", "inventory", "sales",
+];
+
+/** Someone is in the middle of something that must not be swept away. */
+const isBusy = () => Boolean(document.querySelector('[role="dialog"]')) || Boolean(document.activeElement?.matches("input, textarea, select"));
+
+/** Until the farm has come from the website once, there is nothing to show. */
+function FirstLoad({ sync, account }: { sync: SyncStatus; account: AccountState }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-page p-6 text-center text-fg">
+      <div className="max-w-sm space-y-4" role="status">
+        <img src={logo} alt="" className="mx-auto h-14 w-14 rounded-xl object-cover" />
+        <h1 className="text-xl font-semibold">Fetching your farm</h1>
+        <p className="text-sm text-fg-2">
+          {sync.problem ??
+            (sync.loading > 0 ? `${sync.loading.toLocaleString("en-US")} records so far` : "This takes a moment the first time on a computer.")}
+        </p>
+        {sync.problem ? <p className="text-xs text-fg-3">The app keeps trying. The first time needs internet.</p> : null}
+        <button type="button" className="text-sm font-medium text-fg-2 underline" onClick={() => void api.signOut()}>
+          {account.name ? `Not ${account.name}? Sign out` : "Sign out"}
+        </button>
+      </div>
+    </main>
+  );
+}
+
+export default function App({ account }: { account: AccountState }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [syncOpen, setSyncOpen] = useState(false);
+  /** Goes up when a sync brought records, to open self-loading pages afresh. */
+  const [round, setRound] = useState(0);
   const [page, setPage] = useState<Page>("dashboard");
   /** The open unit's Manage page (`/dashboard/flocks/[id]`), under Livestock. */
   const [flockId, setFlockId] = useState<string | null>(null);
@@ -281,6 +316,17 @@ export default function App() {
     void load();
   }, [load]);
 
+  useAppEvent("records-changed", () => {
+    void load();
+    if (!isBusy()) setRound((n) => n + 1);
+  });
+  useAppEvent("sync-status", () => {
+    api.syncStatus().then(
+      (sync) => setData((data) => data && { ...data, sync }),
+      () => {},
+    );
+  });
+
   // Each page opens at its top, not where the last one was scrolled to.
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -300,7 +346,7 @@ export default function App() {
 
   const { session, sync } = data;
   const currency = farmCurrency(session.farmCountry, session.settingsCurrency);
-  const pending = sync.outbox.pending;
+  if (!sync.loaded) return <FirstLoad sync={sync} account={account} />;
   /** Opens a page from its start, as following a link does on the web. */
   const go = (target: Page, options: { flock?: string; sell?: string; quick?: boolean; settings?: SettingsTab } = {}) => {
     setPage(target);
@@ -356,23 +402,26 @@ export default function App() {
               );
             })}
           </nav>
-          <div className="space-y-1 border-t border-fg/[0.08] px-5 py-4 text-xs text-fg-3">
-            <p className="flex items-center gap-2 font-medium text-fg-2">
-              <CloudOff className="h-3.5 w-3.5" strokeWidth={1.75} />
-              {sync.online ? "Online" : "Offline"}
-            </p>
-            <p>
-              {pending === 0 ? "No changes waiting" : `${pending} change${pending === 1 ? "" : "s"} waiting to sync`}
-            </p>
-            <p className="font-mono">v{data.info.version}</p>
-          </div>
+          <SyncCorner sync={sync} local={session.localOnly} version={data.info.version} onOpen={() => setSyncOpen(true)} />
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {session.localOnly ? (
-            <div role="note" className="border-b border-yolk/30 bg-yolk/10 px-6 py-2.5 text-sm text-fg-2">
-              <span className="font-semibold text-fg">Local mode.</span> Signing in and syncing with the web app are not
-              ready yet, so everything you enter stays on this computer for now.
+            <div role="note" className="flex items-center justify-between gap-4 border-b border-yolk/30 bg-yolk/10 px-6 py-2 text-sm text-fg-2">
+              <p>
+                <span className="font-semibold text-fg">Working without an account.</span> Everything you enter stays on this computer.
+              </p>
+              <button
+                type="button"
+                className="shrink-0 rounded-lg px-3 py-1.5 font-medium text-fg underline hover:bg-fg/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                onClick={() => setSyncOpen(true)}
+              >
+                Sign in
+              </button>
+            </div>
+          ) : sync.readOnly ? (
+            <div role="alert" className="border-b border-neg/30 bg-neg/10 px-6 py-2.5 text-sm text-fg-2">
+              <span className="font-semibold text-fg">Read only.</span> {sync.readOnly}
             </div>
           ) : null}
           {data.info.recoveredFrom ? (
@@ -382,7 +431,7 @@ export default function App() {
             </div>
           ) : null}
           <main ref={main} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
-            <ErrorBoundary key={page}>
+            <ErrorBoundary key={SELF_LOADING.includes(page) ? `${page} ${round}` : page}>
             {!NAV.find((n) => n.page === section)?.canView(session) ? (
               <Unauthorized />
             ) : page === "dashboard" ? (
@@ -564,6 +613,7 @@ export default function App() {
           </main>
         </div>
       </div>
+      <SyncDialog isOpen={syncOpen} onClose={() => setSyncOpen(false)} sync={sync} account={account} />
     </ToastProvider>
   );
 }

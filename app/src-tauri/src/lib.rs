@@ -4,6 +4,8 @@
 mod commands;
 mod housekeeping;
 mod logging;
+mod signin;
+mod syncing;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -12,25 +14,42 @@ use anyhow::Context;
 use pl_store::{Store, StoreError};
 use tauri::Manager;
 
-pub struct AppState {
-    store: Mutex<Store>,
+/// The database people are working in: an account's, or the one without an account.
+pub struct Open {
+    pub store: Store,
     pub profile: pl_store::profile::Profile,
-    pub data_dir: PathBuf,
+    dir: PathBuf,
     /// The day of the backup used because the database was damaged at start.
     pub recovered: Option<String>,
+    /// The signed-in person's id; None in local mode.
+    pub account: Option<String>,
+}
+
+impl Open {
+    pub fn backups_dir(&self) -> PathBuf {
+        self.dir.join("backups")
+    }
+}
+
+pub struct AppState {
+    open: Mutex<Option<Open>>,
+    pub data_dir: PathBuf,
     /// The backup file the person picked, until they confirm restoring it.
     pub picked_backup: Mutex<Option<PathBuf>>,
+    pub sign_in: signin::SignIn,
+    pub sync: syncing::Sync,
 }
 
 impl AppState {
-    /// The database, for one command at a time. A command that crashed half way
-    /// has had its transaction undone, so the next one may go on.
-    pub fn store(&self) -> MutexGuard<'_, Store> {
-        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    /// The open database, for one command at a time; None on the sign-in
+    /// screen. A command that crashed half way has had its transaction undone,
+    /// so the next one may go on.
+    pub fn open(&self) -> MutexGuard<'_, Option<Open>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn backups_dir(&self) -> PathBuf {
-        self.data_dir.join("backups")
+    pub fn backups_dir(&self) -> Option<PathBuf> {
+        self.open().as_ref().map(Open::backups_dir)
     }
 
     pub fn logs_dir(&self) -> PathBuf {
@@ -38,18 +57,82 @@ impl AppState {
     }
 }
 
-/// File name of the local database inside the app data folder. P2 moves to
-/// one database per signed-in account.
+/// File name of a database, in the app data folder (without an account) or in
+/// the account's own folder.
 const DB_FILE: &str = "poultry-ledger.sqlite";
 
 /// The app data folder. Development builds can use another one, to try things
 /// without touching real records.
 fn data_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
-    #[cfg(debug_assertions)]
-    if let Some(dir) = std::env::var_os("POULTRY_LEDGER_DATA_DIR") {
-        return Ok(dir.into());
+    match dev_setting("POULTRY_LEDGER_DATA_DIR") {
+        Some(dir) => Ok(dir.into()),
+        None => app.path().app_data_dir(),
     }
-    app.path().app_data_dir()
+}
+
+/// An environment variable that only development builds listen to.
+pub(crate) fn dev_setting(name: &str) -> Option<String> {
+    if cfg!(debug_assertions) {
+        std::env::var(name).ok().filter(|v| !v.is_empty())
+    } else {
+        None
+    }
+}
+
+/// Opens a database, from a backup if it is damaged.
+fn open_store(dir: PathBuf) -> anyhow::Result<(Store, Option<String>, PathBuf)> {
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let (store, recovered) = Store::open_safely(
+        &dir.join(DB_FILE),
+        &dir.join("backups"),
+        &pl_domain::time::now(),
+    )
+    .context("opening the local database")?;
+    if let Some(r) = &recovered {
+        tracing::warn!(backup = %r.backup, damaged = ?r.damaged, "restored a backup");
+    }
+    tracing::info!(dir = %dir.display(), "local database ready");
+    Ok((store, recovered.map(|r| r.backup), dir))
+}
+
+pub(crate) fn open_local(dir: PathBuf) -> anyhow::Result<Open> {
+    let (mut store, recovered, dir) = open_store(dir)?;
+    let profile =
+        pl_store::profile::ensure(store.conn_mut()).context("preparing the local profile")?;
+    Ok(Open {
+        store,
+        profile,
+        dir,
+        recovered,
+        account: None,
+    })
+}
+
+pub(crate) fn open_account(dir: PathBuf, account: &pl_auth::Account) -> anyhow::Result<Open> {
+    let (mut store, recovered, dir) = open_store(dir)?;
+    let farm = account.farm().context("the account has no farm")?;
+    let profile = pl_store::profile::adopt(
+        store.conn_mut(),
+        &pl_store::profile::Account {
+            user_id: account.user_id.clone(),
+            first_name: account.first_name.clone(),
+            surname: account.surname.clone(),
+            farm_id: farm.id.clone(),
+            farm_name: farm.name.clone(),
+            owner_id: farm.is_owner.then(|| account.user_id.clone()),
+            role: farm.role.clone(),
+        },
+    )
+    .context("preparing the account")?;
+    store.track_changes().context("preparing to sync")?;
+    store.set_read_only(signin::read_only(farm));
+    Ok(Open {
+        store,
+        profile,
+        dir,
+        recovered,
+        account: Some(account.user_id.clone()),
+    })
 }
 
 fn open(app: &tauri::App) -> anyhow::Result<AppState> {
@@ -59,24 +142,21 @@ fn open(app: &tauri::App) -> anyhow::Result<AppState> {
     app.manage(logging::init(&logs));
     logging::record_crashes(logs);
 
-    let (mut store, recovered) = Store::open_safely(
-        &data_dir.join(DB_FILE),
-        &data_dir.join("backups"),
-        &pl_domain::time::now(),
-    )
-    .context("opening the local database")?;
-    let profile =
-        pl_store::profile::ensure(store.conn_mut()).context("preparing the local profile")?;
-    if let Some(r) = &recovered {
-        tracing::warn!(backup = %r.backup, damaged = ?r.damaged, "restored a backup");
-    }
-    tracing::info!(dir = %data_dir.display(), "local database ready");
+    let sign_in = signin::SignIn::load(&data_dir);
+    let open = {
+        let accounts = sign_in.accounts();
+        match accounts.active() {
+            Some(account) => Some(open_account(accounts.folder(&account.user_id), account)?),
+            None if accounts.signed_out() => None,
+            None => Some(open_local(data_dir.clone())?),
+        }
+    };
     Ok(AppState {
-        store: Mutex::new(store),
-        profile,
+        open: Mutex::new(open),
         data_dir,
-        recovered: recovered.map(|r| r.backup),
         picked_backup: Mutex::new(None),
+        sign_in,
+        sync: syncing::Sync::default(),
     })
 }
 
@@ -108,6 +188,7 @@ pub fn run() {
                 Ok(state) => {
                     app.manage(state);
                     housekeeping::start(app.handle().clone());
+                    syncing::start(app.handle().clone());
                 }
                 Err(error) => {
                     if let Some(window) = app.get_webview_window("main") {
@@ -122,6 +203,17 @@ pub fn run() {
             commands::app_info,
             commands::session,
             commands::sync_status,
+            commands::sync_now,
+            commands::sync_issues,
+            commands::sync_issue_dismiss,
+            signin::account_state,
+            signin::sign_in,
+            signin::sign_in_browser,
+            signin::sign_in_browser_cancel,
+            signin::choose_password,
+            signin::sign_out,
+            signin::use_local,
+            signin::farm_open,
             commands::houses_list,
             commands::house_save,
             commands::house_delete,

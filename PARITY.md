@@ -53,9 +53,9 @@ To refresh: `git -C ../poultry-pms log --oneline cb8bc4b..HEAD -- src prisma`, t
 | Tauri window, local SQLite (WAL, FK), migrations, logs | P0 | done | `pl-store`, `app/src-tauri` |
 | Design tokens from `globals.css` | P0 | done | copied verbatim to `ui/src/index.css` |
 | Server sync endpoints `/api/desktop/*` | P1 | in progress | on the web branch `feat/desktop-sync`, not deployed; push covers houses and flocks |
-| Online / offline login, keyring, argon2id | P2 | todo | server side ready (P1); a local profile (owner of "My farm") stands in |
-| Sync engine (push / pull / rebase) | P2 | todo | outbox + `sync_state` tables exist (P0) |
-| Ed25519 license blob, read-only after grace | P1–P2 | todo | |
+| Online / offline login, keyring, argon2id, Google through the browser | P2 | done | one database per account; idle lock not built |
+| Sync engine (push / pull / rebase) | P2 | done | works for every record coming in; going out, houses and flocks until the server takes the rest |
+| Ed25519 license blob, read-only after grace | P1–P2 | done | needs `PL_LICENSE_PUBLIC_KEY` at build time |
 | Backups, restore, recovery of a damaged database | P7 | done | `pl-store::backup`, Settings → Backup |
 | Crash and error logs | P7 | done | `app/src-tauri/src/logging.rs` |
 | Installers (NSIS, MSI) | P7 | in progress | build unsigned; signing needs a certificate |

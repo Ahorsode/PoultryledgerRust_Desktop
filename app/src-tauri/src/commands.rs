@@ -68,7 +68,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    fn msg(message: impl Into<String>) -> Self {
+    pub fn msg(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             field: None,
@@ -106,16 +106,29 @@ impl From<StoreError> for CommandError {
     }
 }
 
-type Res<T> = Result<T, CommandError>;
+pub type Res<T> = Result<T, CommandError>;
 
 fn with_store<T>(
     state: &State<'_, AppState>,
     f: impl FnOnce(&mut pl_store::Store, &AuthContext) -> Res<T>,
 ) -> Res<T> {
-    let mut store = state.store();
-    let ctx =
-        pl_store::context::load(store.conn(), &state.profile.user_id, &state.profile.farm_id)?;
-    f(&mut store, &ctx)
+    let mut guard = state.open();
+    let open = guard.as_mut().ok_or_else(signed_out)?;
+    let ctx = pl_store::context::load(
+        open.store.conn(),
+        &open.profile.user_id,
+        &open.profile.farm_id,
+    )?;
+    let before = open.store.conn().total_changes();
+    let result = f(&mut open.store, &ctx);
+    if open.account.is_some() && open.store.conn().total_changes() != before {
+        state.sync.wake_after_change();
+    }
+    result
+}
+
+fn signed_out() -> CommandError {
+    CommandError::msg("You are signed out. Sign in again.")
 }
 
 /// Runs one mutation whose result the UI does not need.
@@ -143,12 +156,13 @@ pub struct AppInfo {
 
 #[tauri::command]
 pub fn app_info(state: State<'_, AppState>) -> Res<AppInfo> {
+    let recovered_from = state.open().as_ref().and_then(|o| o.recovered.clone());
     with_store(&state, |store, _| {
         Ok(AppInfo {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             data_dir: state.data_dir.display().to_string(),
             schema_version: store.schema_version()?,
-            recovered_from: state.recovered.clone(),
+            recovered_from,
         })
     })
 }
@@ -158,7 +172,7 @@ pub fn app_info(state: State<'_, AppState>) -> Res<AppInfo> {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Session {
-    /// True until online sign-in exists: data stays on this computer.
+    /// Used without an account: records stay on this computer.
     pub local_only: bool,
     pub farm_name: String,
     pub user_name: String,
@@ -195,6 +209,7 @@ pub struct Session {
 
 #[tauri::command]
 pub fn session(state: State<'_, AppState>) -> Res<Session> {
+    let local_only = state.open().as_ref().is_none_or(|o| o.account.is_none());
     with_store(&state, |store, ctx| {
         let user_name: String = store
             .conn()
@@ -222,7 +237,7 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             .optional()
             .map_err(StoreError::from)?;
         Ok(Session {
-            local_only: true,
+            local_only,
             farm_name,
             user_name,
             role: ctx.role.to_string(),
@@ -259,17 +274,64 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SyncStatus {
+    /// The last try reached the server.
     pub online: bool,
+    pub syncing: bool,
     pub outbox: OutboxCounts,
+    pub last_synced_at: Option<String>,
+    /// Why the last try did not finish.
+    pub problem: Option<String>,
+    /// The server is up, but this sign-in has run out: the password is needed again.
+    pub needs_sign_in: bool,
+    /// Some changes wait for the website to learn how to take them.
+    pub waiting_for_update: bool,
+    /// False until the farm has come from the server for the first time.
+    pub loaded: bool,
+    /// Records fetched so far during the first load.
+    #[ts(type = "number")]
+    pub loading: i64,
+    /// Why records cannot be changed now.
+    pub read_only: Option<String>,
 }
 
 #[tauri::command]
 pub fn sync_status(state: State<'_, AppState>) -> Res<SyncStatus> {
+    let now = state.sync.now();
+    let local = state.open().as_ref().is_none_or(|o| o.account.is_none());
     with_store(&state, |store, ctx| {
+        let kept = pl_store::sync::state(store.conn(), &ctx.farm_id)?;
         Ok(SyncStatus {
-            online: false,
+            online: now.online,
+            syncing: now.syncing,
             outbox: pl_store::outbox::counts(store.conn(), &ctx.farm_id)?,
+            last_synced_at: kept.last_synced_at,
+            problem: now.problem,
+            needs_sign_in: now.needs_sign_in,
+            waiting_for_update: kept.blocked_by.is_some(),
+            loaded: local || kept.cursor.is_some(),
+            loading: kept.loading,
+            read_only: store.read_only().map(str::to_owned),
         })
+    })
+}
+
+#[tauri::command]
+pub fn sync_now(state: State<'_, AppState>) {
+    state.sync.wake(std::time::Duration::ZERO);
+}
+
+/// The changes the server refused, newest first.
+#[tauri::command]
+pub fn sync_issues(state: State<'_, AppState>) -> Res<Vec<pl_store::sync::SyncIssue>> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::sync::issues(store.conn(), &ctx.farm_id)?)
+    })
+}
+
+#[tauri::command]
+pub fn sync_issue_dismiss(state: State<'_, AppState>, mutation_id: String) -> Res<()> {
+    with_store(&state, |store, _| {
+        Ok(pl_store::sync::dismiss_issue(store.conn(), &mutation_id)?)
     })
 }
 
@@ -2352,7 +2414,9 @@ fn farm_owner(state: &State<'_, AppState>) -> Res<()> {
 #[tauri::command]
 pub fn backups_list(state: State<'_, AppState>) -> Res<Vec<pl_store::backup::BackupFile>> {
     farm_owner(&state)?;
-    Ok(pl_store::backup::list(&state.backups_dir()))
+    Ok(pl_store::backup::list(
+        &state.backups_dir().ok_or_else(signed_out)?,
+    ))
 }
 
 fn backup_dialog(app: &tauri::AppHandle) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
@@ -2384,9 +2448,11 @@ pub fn backup_save(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<Opt
             "Choose another folder, such as a USB drive. This one belongs to the app.",
         ));
     }
-    pl_store::backup::copy_to(state.store().conn(), &path).map_err(|e| {
-        tracing::error!(error = %e, "saving a backup failed");
-        CommandError::msg("The backup could not be saved there. Try another folder.")
+    with_store(&state, |store, _| {
+        pl_store::backup::copy_to(store.conn(), &path).map_err(|e| {
+            tracing::error!(error = %e, "saving a backup failed");
+            CommandError::msg("The backup could not be saved there. Try another folder.")
+        })
     })?;
     Ok(Some(path.display().to_string()))
 }
@@ -2410,7 +2476,13 @@ pub fn backup_pick(app: tauri::AppHandle, state: State<'_, AppState>) -> Res<Opt
     else {
         return Ok(None);
     };
-    let contents = pl_store::backup::inspect(&path, &state.backups_dir())?;
+    let contents = pl_store::backup::inspect(&path, &state.backups_dir().ok_or_else(signed_out)?)?;
+    let account = state.open().as_ref().and_then(|o| o.account.clone());
+    if account.is_some() && account != contents.user_id {
+        return Err(CommandError::msg(
+            "This backup belongs to another account, or was made without one.",
+        ));
+    }
     let file = path.display().to_string();
     *picked(&state) = Some(path);
     Ok(Some(PickedBackup { file, contents }))
@@ -2430,22 +2502,25 @@ fn picked<'a>(
 #[tauri::command(async)]
 pub fn backup_restore(state: State<'_, AppState>, name: Option<String>) -> Res<()> {
     farm_owner(&state)?;
-    let dir = state.backups_dir();
+    let dir = state.backups_dir().ok_or_else(signed_out)?;
     let source = match name {
         Some(name) => pl_store::backup::listed(&dir, &name),
         None => picked(&state).take(),
     }
     .ok_or_else(|| CommandError::msg("That backup is no longer there."))?;
-    state
-        .store()
-        .restore(&source, &dir, &time::now())
-        .map_err(|e| match e {
-            StoreError::NotABackup | StoreError::TooNew => CommandError::from(e),
-            e => {
-                tracing::error!(error = %e, "restoring a backup failed");
-                CommandError::msg("The backup could not be restored. Your records are unchanged.")
-            }
-        })?;
+    with_store(&state, |store, _| {
+        store
+            .restore(&source, &dir, &time::now())
+            .map_err(|e| match e {
+                StoreError::NotABackup | StoreError::TooNew => CommandError::from(e),
+                e => {
+                    tracing::error!(error = %e, "restoring a backup failed");
+                    CommandError::msg(
+                        "The backup could not be restored. Your records are unchanged.",
+                    )
+                }
+            })
+    })?;
     tracing::info!(source = %source.display(), "restored a backup");
     Ok(())
 }

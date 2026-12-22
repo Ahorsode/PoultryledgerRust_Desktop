@@ -72,8 +72,11 @@ pub struct BackupContents {
     pub farm_name: String,
     #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub flocks: i64,
-    /// When something was last entered.
+    /// When something was last entered or fetched.
     pub last_change: Option<String>,
+    /// Whose records they are, to keep accounts apart.
+    #[serde(skip)]
+    pub user_id: Option<String>,
 }
 
 /// The database was damaged or gone at start and a backup took its place.
@@ -239,7 +242,18 @@ fn contents(conn: &Connection) -> Result<BackupContents> {
             [],
             |r| r.get(0),
         )?,
-        last_change: conn.query_row("SELECT max(created_at) FROM outbox", [], |r| r.get(0))?,
+        last_change: conn.query_row(
+            "SELECT max(at) FROM (SELECT created_at AS at FROM outbox UNION ALL SELECT last_synced_at FROM sync_state)",
+            [],
+            |r| r.get(0),
+        )?,
+        user_id: conn
+            .query_row(
+                "SELECT value FROM app_meta WHERE key = 'local_user_id'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?,
     })
 }
 

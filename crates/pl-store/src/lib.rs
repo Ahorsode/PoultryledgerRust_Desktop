@@ -28,6 +28,7 @@ pub mod partners;
 pub mod profile;
 pub mod reports;
 pub mod sales;
+pub mod sync;
 pub mod views;
 
 use std::path::Path;
@@ -59,6 +60,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 /// One account's local database.
 pub struct Store {
     conn: Connection,
+    read_only: Option<&'static str>,
 }
 
 impl Store {
@@ -79,7 +81,10 @@ impl Store {
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrations::migrations().to_latest(&mut conn)?;
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            read_only: None,
+        })
     }
 
     /// The schema version (`PRAGMA user_version`) after migrations.
@@ -97,6 +102,15 @@ impl Store {
         &mut self.conn
     }
 
+    /// While set, changes are refused with this reason; reading goes on.
+    pub fn set_read_only(&mut self, reason: Option<&'static str>) {
+        self.read_only = reason;
+    }
+
+    pub fn read_only(&self) -> Option<&'static str> {
+        self.read_only
+    }
+
     /// Applies one user action and queues it for sync, in one transaction:
     /// either both happen or neither does.
     pub fn run_mutation(
@@ -104,6 +118,9 @@ impl Store {
         ctx: &pl_domain::access::AuthContext,
         m: pl_domain::Mutation,
     ) -> std::result::Result<String, apply::ApplyError> {
+        if let Some(reason) = self.read_only {
+            return Err(pl_domain::DomainError::failed(reason).into());
+        }
         let tx = self.conn.transaction()?;
         let stored = apply::apply(&tx, ctx, m)?;
         let mutation_id = outbox::append(&tx, &ctx.farm_id, &stored)?;

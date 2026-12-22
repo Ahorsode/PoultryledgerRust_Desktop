@@ -63,7 +63,26 @@ Everything goes in the OS app-data folder, never next to the exe:
 `%APPDATA%\com.poultryledger.desktop\` — `poultry-ledger.sqlite` (WAL mode), `backups\` (daily copies)
 and `logs\` (daily rolling, and one file per crash). Debug builds use the folder in `POULTRY_LEDGER_DATA_DIR` when it is set.
 
+## Accounts
+
+Each account that signs in has its own database in `accounts\<user id>\`; working without an account uses the one in
+the app data folder itself. `accounts.json` lists who has signed in here (with an argon2id hash of the password for
+offline sign-in, never the password). Refresh tokens are in the Windows Credential Manager.
+
 ## Pointing at a server
 
-Not used yet (sync arrives in P2). The plan: a `PL_API_BASE_URL` setting, defaulting to production,
-overridable for a local web server (`http://localhost:3000`) during development and the e2e tests.
+Set when the app is built (`cargo`/`tauri build` reads them):
+
+| Variable | What |
+|---|---|
+| `PL_API_BASE_URL` | The website; `https://www.poultryledger.com` when not set |
+| `PL_LICENSE_PUBLIC_KEY` | Checks the licences the server signs (`docs/desktop-sync.md` in the web app says how to get it). Without it an ended plan does not make the app read-only |
+
+Debug builds also read both while running, and `POULTRY_LEDGER_DATA_DIR` (another data folder), `PL_HARDWARE_ID` (pretend
+to be another computer) and `PL_BROWSER_FILE` (write the browser sign-in's address to a file).
+
+## End to end
+
+`crates/pl-sync/tests/e2e.rs` syncs two computers through the real web app. It is skipped unless a local copy of the web
+app runs on a **throwaway** database with a sample farm; the variables it needs are at the top of the file.
+

@@ -4,7 +4,7 @@
 use rusqlite_migration::{Migrations, M};
 
 /// How many migrations there are; `PRAGMA user_version` after the last one.
-pub(crate) const SCHEMA_VERSION: i64 = 10;
+pub(crate) const SCHEMA_VERSION: i64 = 11;
 
 pub(crate) fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
@@ -18,8 +18,59 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V8_LEDGER),
         M::up(V9_SALES),
         M::up(V10_PROFILE),
+        M::up(V11_SYNC),
     ])
 }
+
+/// What the sync engine keeps: the server's cursor is text; an applied change
+/// waits as `sent` until a pull confirms it; pulled rows wait in the inbox; and
+/// `base_rows` holds the server's version of each row an unsent change touched.
+const V11_SYNC: &str = r#"
+CREATE TABLE outbox_new (
+    seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+    mutation_id  TEXT    NOT NULL UNIQUE,
+    name         TEXT    NOT NULL,
+    args_json    TEXT    NOT NULL,
+    farm_id      TEXT    NOT NULL,
+    created_at   TEXT    NOT NULL,
+    status       TEXT    NOT NULL DEFAULT 'pending'
+                         CHECK (status IN ('pending', 'sent', 'applied', 'rejected')),
+    attempts     INTEGER NOT NULL DEFAULT 0,
+    last_error   TEXT
+);
+INSERT INTO outbox_new SELECT seq, mutation_id, name, args_json, farm_id, created_at, status, attempts, last_error FROM outbox;
+DROP TABLE outbox;
+ALTER TABLE outbox_new RENAME TO outbox;
+CREATE INDEX outbox_farm_status_seq ON outbox (farm_id, status, seq);
+
+DROP TABLE sync_state;
+CREATE TABLE sync_state (
+    farm_id         TEXT PRIMARY KEY,
+    cursor          TEXT,
+    inbox_cursor    TEXT,
+    inbox_reset     INTEGER NOT NULL DEFAULT 0,
+    inbox_complete  INTEGER NOT NULL DEFAULT 0,
+    last_synced_at  TEXT,
+    last_error      TEXT,
+    blocked_by      TEXT
+);
+
+CREATE TABLE sync_inbox (
+    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+    farm_id     TEXT NOT NULL,
+    table_name  TEXT NOT NULL,
+    row_id      TEXT NOT NULL,
+    row_json    TEXT
+);
+CREATE INDEX sync_inbox_farm ON sync_inbox (farm_id, seq);
+
+CREATE TABLE base_rows (
+    table_name  TEXT NOT NULL,
+    row_id      TEXT NOT NULL,
+    row_json    TEXT,
+    PRIMARY KEY (table_name, row_id)
+) WITHOUT ROWID;
+"#;
 
 /// Outbox of local mutations waiting to reach the server, and per-farm pull cursors.
 const V1_SYNC_CORE: &str = r#"

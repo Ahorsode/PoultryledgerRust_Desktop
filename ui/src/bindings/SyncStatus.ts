@@ -4,4 +4,32 @@ import type { OutboxCounts } from "./OutboxCounts";
 /**
  * Sync status for the status bar.
  */
-export type SyncStatus = { online: boolean, outbox: OutboxCounts, };
+export type SyncStatus = { 
+/**
+ * The last try reached the server.
+ */
+online: boolean, syncing: boolean, outbox: OutboxCounts, lastSyncedAt: string | null, 
+/**
+ * Why the last try did not finish.
+ */
+problem: string | null, 
+/**
+ * The server is up, but this sign-in has run out: the password is needed again.
+ */
+needsSignIn: boolean, 
+/**
+ * Some changes wait for the website to learn how to take them.
+ */
+waitingForUpdate: boolean, 
+/**
+ * False until the farm has come from the server for the first time.
+ */
+loaded: boolean, 
+/**
+ * Records fetched so far during the first load.
+ */
+loading: number, 
+/**
+ * Why records cannot be changed now.
+ */
+readOnly: string | null, };

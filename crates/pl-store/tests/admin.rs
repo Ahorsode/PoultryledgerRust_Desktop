@@ -434,13 +434,23 @@ fn the_export_has_every_farm_table_and_only_for_the_owner() {
         .unwrap()
         .map(|t| t.unwrap())
         .collect();
-    let missing: Vec<_> = tables
+    let mut missing: Vec<_> = tables
         .iter()
         .filter(|t| data["farm"].get(t.as_str()).is_none())
         .collect();
+    missing.sort();
+    // The app's own bookkeeping; users and farms are elsewhere in the file.
     assert_eq!(
         missing,
-        ["outbox", "sync_state", "app_meta", "users", "farms"]
+        [
+            "app_meta",
+            "base_rows",
+            "farms",
+            "outbox",
+            "sync_inbox",
+            "sync_state",
+            "users"
+        ]
     );
 
     let data = admin::export(store.conn(), &as_role(&ctx, Role::Worker), AT).unwrap();

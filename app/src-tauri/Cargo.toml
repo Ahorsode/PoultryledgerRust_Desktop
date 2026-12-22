@@ -14,8 +14,10 @@ tauri-build = { version = "2.8.1", features = [] }
 
 [dependencies]
 anyhow = "1.0.105"
+pl-auth = { version = "0.1.0", path = "../../crates/pl-auth" }
 pl-domain = { version = "0.1.0", path = "../../crates/pl-domain" }
 pl-store = { path = "../../crates/pl-store", features = ["ts"] }
+pl-sync = { version = "0.1.0", path = "../../crates/pl-sync" }
 serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-dialog = "2"

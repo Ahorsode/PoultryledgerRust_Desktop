@@ -34,13 +34,16 @@ pub fn start(app: AppHandle) {
 
 /// Backs up if today has no copy yet; returns the reminders to show.
 fn check(state: &AppState) -> Vec<(String, String)> {
-    let store = state.store();
-    let conn = store.conn();
+    let guard = state.open();
+    let Some(open) = guard.as_ref() else {
+        return Vec::new();
+    };
+    let conn = open.store.conn();
     let now = time::now();
-    if let Err(e) = pl_store::backup::daily(conn, &state.backups_dir(), &now) {
+    if let Err(e) = pl_store::backup::daily(conn, &open.backups_dir(), &now) {
         tracing::error!(error = %e, "today's backup failed");
     }
-    pl_store::context::load(conn, &state.profile.user_id, &state.profile.farm_id)
+    pl_store::context::load(conn, &open.profile.user_id, &open.profile.farm_id)
         .and_then(|ctx| pl_store::admin::take_due_reminders(conn, &ctx, &now))
         .unwrap_or_else(|e| {
             tracing::warn!(error = %e, "checking the daily reminders failed");

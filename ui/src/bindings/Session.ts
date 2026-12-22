@@ -5,7 +5,7 @@
  */
 export type Session = { 
 /**
- * True until online sign-in exists: data stays on this computer.
+ * Used without an account: records stay on this computer.
  */
 localOnly: boolean, farmName: string, userName: string, role: string, canViewHouses: boolean, 
 /**

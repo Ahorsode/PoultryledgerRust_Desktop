@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AccountState } from "../bindings/AccountState";
+import type { SyncIssue } from "../bindings/SyncIssue";
 import type { BackupFile } from "../bindings/BackupFile";
 import type { PickedBackup } from "../bindings/PickedBackup";
 import type { AuditView } from "../bindings/AuditView";
@@ -75,6 +77,18 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   session: () => invoke<Session>("session"),
   syncStatus: () => invoke<SyncStatus>("sync_status"),
+  syncNow: () => invoke<null>("sync_now"),
+  syncIssues: () => invoke<SyncIssue[]>("sync_issues"),
+  syncIssueDismiss: (mutationId: string) => invoke<null>("sync_issue_dismiss", { mutationId }),
+
+  accountState: () => invoke<AccountState>("account_state"),
+  signIn: (identifier: string, password: string) => invoke<null>("sign_in", { identifier, password }),
+  signInBrowser: () => invoke<null>("sign_in_browser"),
+  signInBrowserCancel: () => invoke<null>("sign_in_browser_cancel"),
+  choosePassword: (password: string) => invoke<null>("choose_password", { password }),
+  signOut: () => invoke<null>("sign_out"),
+  useLocal: () => invoke<null>("use_local"),
+  farmOpen: (farmId: string) => invoke<null>("farm_open", { farmId }),
 
   housesList: () => invoke<HouseView[]>("houses_list"),
   houseSave: (input: HouseInput) => invoke<Saved>("house_save", { input }),

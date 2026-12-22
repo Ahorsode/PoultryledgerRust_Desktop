@@ -25,6 +25,50 @@ fn meta(conn: &Connection, key: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
+/// The signed-in person and the farm they open, as the server describes them.
+/// Enough to start with; the first pull brings the full rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Account {
+    pub user_id: String,
+    pub first_name: Option<String>,
+    pub surname: Option<String>,
+    pub farm_id: String,
+    pub farm_name: String,
+    pub owner_id: Option<String>,
+    pub role: String,
+}
+
+/// Prepares a signed-in account's own database for a farm.
+pub fn adopt(conn: &mut Connection, account: &Account) -> Result<Profile> {
+    let tx = conn.transaction()?;
+    let now = time::now();
+    let a = account;
+    tx.execute(
+        "INSERT INTO users (id, firstname, surname, role, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5) ON CONFLICT (id) DO NOTHING",
+        params![a.user_id, a.first_name, a.surname, a.role, now],
+    )?;
+    tx.execute(
+        r#"INSERT INTO farms (id, name, capacity, "createdAt", "updatedAt", "userId")
+           VALUES (?1, ?2, 0, ?3, ?3, ?4) ON CONFLICT (id) DO NOTHING"#,
+        params![
+            a.farm_id,
+            a.farm_name,
+            now,
+            a.owner_id.as_deref().unwrap_or("user_placeholder")
+        ],
+    )?;
+    for (key, value) in [(KEY_USER, &a.user_id), (KEY_FARM, &a.farm_id)] {
+        tx.execute(
+            "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+    }
+    tx.commit()?;
+    ensure(conn)
+}
+
 /// Returns the local profile, creating the user and farm on first run.
 pub fn ensure(conn: &mut Connection) -> Result<Profile> {
     let tx = conn.transaction()?;

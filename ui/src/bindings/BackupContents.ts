@@ -5,6 +5,6 @@
  */
 export type BackupContents = { farmName: string, flocks: number, 
 /**
- * When something was last entered.
+ * When something was last entered or fetched.
  */
 lastChange: string | null, };

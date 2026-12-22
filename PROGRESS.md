@@ -1,5 +1,27 @@
 # Progress
 
+## P2 – Sign-in and sync on the desktop (done, against a local server)
+
+- **Accounts**: one database per account. Sign in with email or phone and password, an invite code (then choose a
+  password), or **Continue with Google** through the person's own browser. Without internet the password last used here
+  works, and the sign-in is finished by itself when the server is back. Google accounts need internet to sign in.
+- **Without an account** the app works as before; those records stay separate and are never sent.
+- **Sync** (`pl-store::sync`, `pl-sync`, `app/src-tauri/src/syncing.rs`): 2 s after a change, every minute, at start and
+  on "Sync now", with growing pauses after a failure. Unsent changes are undone, the server's rows written, and the
+  changes run again on top, so the screen is always "the website plus what I have not sent".
+- **Refused changes** are taken back and listed with the reason. A kind of change the server cannot take yet waits, and
+  so do the ones after it; new records still arrive.
+- **Rights withdrawn** (password changed, computer switched off, no farm left): signed out, unsent changes kept. An ended
+  plan: read-only.
+- Schema v11: `outbox.status` gains `sent`, `sync_state.cursor` is text, new `sync_inbox` and `base_rows`.
+- **Tested**: 60 random runs of two computers and a server, 120 steps each, end with identical records (15 runs in the
+  normal test run); 5 end-to-end tests through the real web app on a throwaway database; and by hand in the built app:
+  wrong and right passwords, both directions, the server going away and coming back, offline sign-in, an invite code, a
+  changed password, an ended plan, and the browser sign-in with a password account in place of Google.
+- **Not tested**: Google itself (it needs the website's keys, so only once deployed), and the production website.
+- **Not built**: locking after inactivity, and bringing records made without an account into one.
+- The web asks new owners to accept its terms before the dashboard opens; the desktop does not.
+
 ## P1 – Server sync foundation (in the web app; built, not deployed)
 
 **Decided by the owner on 2026-12-22: sync is added to the web app.** It is on the local branch `feat/desktop-sync`
@@ -7,13 +29,12 @@ of `poultry-pms` (worktree `../poultry-pms-desktop-sync`), not pushed. How it wo
 
 - Done: sign-in, refresh with rotating tokens, first password from an invite code, computer binding, a signed licence per
   farm, pull / bootstrap with a table and column allow-list, and idempotent push for houses and flocks (7 of the 49
-  mutations). 22 tests run on a real Postgres; the web's other tests, lint and build pass.
+  mutations). 25 tests run on a real Postgres; the web's other tests, lint and build pass.
 - A first load of 50,000 rows took 1.3 s against a local database.
 - Different from the prompt: the change log is its own table, not a `syncVersion` column on each table (that would break
-  web pages that pass rows to the browser), and the cursor is text, not a number: `sync_state.cursor` must change.
+  web pages that pass rows to the browser), and the cursor is text, not a number.
 - `docs/flutter`'s `/api/licenses/device/activate` is not built: this app registers its computer when signing in.
 - **Next on the server:** move the rules behind the other 42 mutations into `src/lib/services`, module by module.
-- **Next here:** sign-in, `pl-sync` and the sync status. A mutation the server answers `UNSUPPORTED` stays in the outbox.
 - **To go live, the owner:** sets the two secrets, then merges. Merging to `main` changes the live database.
 
 ## Current phase: P7 – Hardening (done, except what needs a certificate, a place for updates, or the server)
@@ -348,8 +369,10 @@ option that changes neither the web app nor the live database: the offline core.
   feed or medicine costs can land on the wrong purchase. The desktop copies this.
 - **The quick Sale's customer name is only text** in the item's description; no customer is linked.
   The desktop copies this.
+- **Records made without an account**: should signing in offer to move them to the farm on the website? The outbox has every
+  change, so it can be done once the server takes all kinds.
 - **Does a paid plan include the desktop app?** The web has both a farm plan and a separate licence per computer (a new
-  one starts with 30 days). The signed licence carries both dates; which one makes the app read-only is not decided.
+  one starts with 30 days). The signed licence carries both dates; which one makes the app read-only is not decided. For now the farm plan does.
 - **Some of the web's colours are hard to read** for people with weak sight: white on green buttons (3.8:1), green
   and amber small text on grey (2.6 to 3.5:1) and red on grey (3.4 to 4.5:1); the guideline is 4.5:1. The desktop
   copies them. Change them in the web's `globals.css` first, then here.

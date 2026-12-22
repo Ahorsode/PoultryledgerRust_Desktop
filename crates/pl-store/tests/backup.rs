@@ -242,17 +242,17 @@ fn an_older_database_is_copied_before_it_is_updated() {
     drop(f.open(&at(1)));
     // As the last version left it.
     let conn = Connection::open(f.db()).unwrap();
-    conn.execute_batch("ALTER TABLE users DROP COLUMN middle_name; PRAGMA user_version = 9;")
+    conn.execute_batch("DROP TABLE sync_inbox; DROP TABLE base_rows; PRAGMA user_version = 10;")
         .unwrap();
     drop(conn);
     let store = f.open(&at(1));
-    assert_eq!(store.schema_version().unwrap(), 10);
+    assert_eq!(store.schema_version().unwrap(), 11);
     let copy = f.backups().join("before-update-2026-12-01T093015.sqlite");
     let version: i64 = Connection::open(copy)
         .unwrap()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 9);
+    assert_eq!(version, 10);
 
     let conn = Connection::open(f.db()).unwrap();
     conn.pragma_update(None, "user_version", 999).unwrap();
