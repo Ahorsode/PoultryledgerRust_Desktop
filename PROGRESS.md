@@ -1,5 +1,21 @@
 # Progress
 
+## P1 – Server sync foundation (in the web app; built, not deployed)
+
+**Decided by the owner on 2026-12-22: sync is added to the web app.** It is on the local branch `feat/desktop-sync`
+of `poultry-pms` (worktree `../poultry-pms-desktop-sync`), not pushed. How it works: `docs/desktop-sync.md` there.
+
+- Done: sign-in, refresh with rotating tokens, first password from an invite code, computer binding, a signed licence per
+  farm, pull / bootstrap with a table and column allow-list, and idempotent push for houses and flocks (7 of the 49
+  mutations). 22 tests run on a real Postgres; the web's other tests, lint and build pass.
+- A first load of 50,000 rows took 1.3 s against a local database.
+- Different from the prompt: the change log is its own table, not a `syncVersion` column on each table (that would break
+  web pages that pass rows to the browser), and the cursor is text, not a number: `sync_state.cursor` must change.
+- `docs/flutter`'s `/api/licenses/device/activate` is not built: this app registers its computer when signing in.
+- **Next on the server:** move the rules behind the other 42 mutations into `src/lib/services`, module by module.
+- **Next here:** sign-in, `pl-sync` and the sync status. A mutation the server answers `UNSUPPORTED` stays in the outbox.
+- **To go live, the owner:** sets the two secrets, then merges. Merging to `main` changes the live database.
+
 ## Current phase: P7 – Hardening (done, except what needs a certificate, a place for updates, or the server)
 
 ### Done in P7
@@ -185,7 +201,7 @@ option that changes neither the web app nor the live database: the offline core.
 - UI: Vite + React + TS + Tailwind 4 with the web's `globals.css` tokens; types generated from Rust by ts-rs.
 - `scripts/check.ps1`, `scripts/build.ps1` (NSIS + MSI), CI workflow for Windows.
 
-### Next (P1 – server sync foundation) — blocked on a decision, see Questions
+### Next (P1 – server sync foundation) — see P1 at the top
 - Migrations: `sync_version_seq` + `syncVersion` triggers, `sync_tombstones`, `sync_mutations`, `device_refresh_tokens`.
 - `/api/desktop/health`, `auth/{login,refresh,logout}`, `sync/{push,pull,bootstrap}`; `/api/licenses/device/activate`.
 - Ed25519 license blob; per-role table/column allow-list; Vitest coverage.
@@ -332,12 +348,8 @@ option that changes neither the web app nor the live database: the offline core.
   feed or medicine costs can land on the wrong purchase. The desktop copies this.
 - **The quick Sale's customer name is only text** in the item's description; no customer is linked.
   The desktop copies this.
-- **Server side of sync.** The owner said this project builds only the desktop app and uses the web app
-  (`poultry-pms`) as the blueprint, so the web repo is not being changed. The prompt's P1 (migrations,
-  `/api/desktop/*` endpoints, Ed25519 license blob) lives in the web app. Options: (a) allow those additive
-  web changes after all; (b) host the sync API somewhere else (e.g. Supabase RPCs / edge functions, which
-  touches the shared production database); (c) desktop stays local-only until decided.
-  P2 (local SQLite, offline login, Houses/Flocks screens) can start without this; sync cannot.
+- **Does a paid plan include the desktop app?** The web has both a farm plan and a separate licence per computer (a new
+  one starts with 30 days). The signed licence carries both dates; which one makes the app read-only is not decided.
 - **Some of the web's colours are hard to read** for people with weak sight: white on green buttons (3.8:1), green
   and amber small text on grey (2.6 to 3.5:1) and red on grey (3.4 to 4.5:1); the guideline is 4.5:1. The desktop
   copies them. Change them in the web's `globals.css` first, then here.
