@@ -504,7 +504,7 @@ pub fn health_billable_quantity(
 }
 
 /// `upsertHealthStockCostExpense`; true when an expense was written.
-fn upsert_health_expense(
+pub(crate) fn upsert_health_expense(
     tx: &Transaction<'_>,
     ctx: &AuthContext,
     item: &HealthItem,
@@ -578,11 +578,11 @@ type HealthItemRow = (
     Option<String>,
 );
 
-struct HealthItem {
-    name: String,
-    unit: Option<String>,
-    stock: Money,
-    cost: Option<Money>,
+pub(crate) struct HealthItem {
+    pub(crate) name: String,
+    pub(crate) unit: Option<String>,
+    pub(crate) stock: Money,
+    pub(crate) cost: Option<Money>,
 }
 
 fn health_item(

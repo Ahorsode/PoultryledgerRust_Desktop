@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
+import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, LayoutDashboard, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggLogView } from "./bindings/EggLogView";
 import type { EggSettingsView } from "./bindings/EggSettingsView";
@@ -30,8 +30,10 @@ import QuarantinePage from "./pages/Quarantine";
 import PartnersPage from "./pages/Partners";
 import PartnerStatementPage from "./pages/PartnerStatement";
 import FinancePage from "./pages/Finance";
+import InventoryPage from "./pages/Inventory";
+import InventoryUsagePage from "./pages/InventoryUsage";
 
-type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "customers" | "suppliers" | "finance";
+type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "customers" | "suppliers" | "finance" | "inventory";
 
 type NavItem = {
   page: Page;
@@ -76,6 +78,13 @@ const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
         Icon: Wallet,
         roles: ["OWNER", "MANAGER", "ACCOUNTANT", "FINANCE_OFFICER"],
         canView: (s) => s.canViewFinance,
+      },
+      {
+        page: "inventory",
+        label: "Inventory",
+        Icon: LayoutDashboard,
+        roles: ["OWNER", "MANAGER", "ACCOUNTANT"],
+        canView: (s) => s.canViewInventory,
       },
     ],
   },
@@ -139,6 +148,7 @@ export default function App() {
   const [flockId, setFlockId] = useState<string | null>(null);
   /** The open customer's or supplier's statement. */
   const [partnerId, setPartnerId] = useState<string | null>(null);
+  const [stockItemId, setStockItemId] = useState<string | null>(null);
   const closeStatement = useCallback(() => setPartnerId(null), []);
 
   const load = useCallback(async () => {
@@ -228,6 +238,7 @@ export default function App() {
                         setPage(target);
                         setFlockId(null);
                         setPartnerId(null);
+                        setStockItemId(null);
                       }}
                       icon={<Icon className="h-4 w-4" strokeWidth={1.5} />}
                       label={label}
@@ -295,8 +306,8 @@ export default function App() {
                 data={data.feed}
                 flocks={data.flocks}
                 canEdit={session.canEditFeeding}
-                canAddStock={session.canEditInventory}
                 onChanged={load}
+                onOpenInventory={() => setPage("inventory")}
               />
             ) : (page === "customers" || page === "suppliers") && partnerId ? (
               <PartnerStatementPage
@@ -315,6 +326,26 @@ export default function App() {
                 canEdit={session.canEditCustomers}
                 onChanged={load}
                 onOpenStatement={setPartnerId}
+              />
+            ) : page === "inventory" && stockItemId ? (
+              <InventoryUsagePage
+                key={stockItemId}
+                id={stockItemId}
+                currency={currency}
+                onBack={() => setStockItemId(null)}
+                onOpenFlock={(id) => {
+                  setStockItemId(null);
+                  setPage("flocks");
+                  setFlockId(id);
+                }}
+              />
+            ) : page === "inventory" ? (
+              <InventoryPage
+                canEdit={session.canEditInventory}
+                currency={currency}
+                eggsPerCrate={data.eggSettings.eggsPerCrate}
+                onChanged={load}
+                onOpenItem={setStockItemId}
               />
             ) : page === "finance" ? (
               <FinancePage data={data.finance} currency={currency} canEdit={session.canEditFinance} onChanged={load} />

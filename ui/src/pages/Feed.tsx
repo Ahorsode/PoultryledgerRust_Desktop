@@ -25,7 +25,7 @@ import {
   quickButtonClass,
 } from "../components/ui";
 import { useToast } from "../components/toast";
-import { FeedForm, StockItemForm } from "./FeedForm";
+import { FeedForm } from "./FeedForm";
 
 const number = (value: string | number) => Number(value || 0).toLocaleString();
 
@@ -58,14 +58,15 @@ export default function FeedPage({
   data,
   flocks,
   canEdit,
-  canAddStock,
   onChanged,
+  onOpenInventory,
 }: {
   data: FeedData;
   flocks: FlockView[];
   canEdit: boolean;
-  canAddStock: boolean;
   onChanged: () => void;
+  /** "Add feed stock": the web goes to /dashboard/inventory. */
+  onOpenInventory: () => void;
 }) {
   const { formulations, efficiency, logs } = data;
   const batches = flocks.filter((b) => b.status === "active");
@@ -73,7 +74,6 @@ export default function FeedPage({
   const [showForm, setShowForm] = useState(false);
   const [showLogForm, setShowLogForm] = useState(false);
   const [selectedFormulation, setSelectedFormulation] = useState<string | undefined>(undefined);
-  const [addingStock, setAddingStock] = useState(false);
 
   const closeLog = () => {
     setShowLogForm(false);
@@ -117,18 +117,9 @@ export default function FeedPage({
             onClose={closeLog}
             onSaved={onChanged}
             onCreateMix={() => setShowForm(true)}
-            onAddStock={() => setAddingStock(true)}
+            onAddStock={onOpenInventory}
           />
         )}
-      </Dialog>
-
-      <Dialog isOpen={addingStock} onOpenChange={setAddingStock} title="Add inventory item">
-        {addingStock &&
-          (canAddStock ? (
-            <StockItemForm onClose={() => setAddingStock(false)} onSaved={onChanged} />
-          ) : (
-            <p className="text-sm text-fg-2">Unauthorized: Missing Edit Inventory Permission</p>
-          ))}
       </Dialog>
 
       {showForm ? (
@@ -140,7 +131,7 @@ export default function FeedPage({
             onChanged();
           }}
           onClose={() => setShowForm(false)}
-          onAddStock={() => setAddingStock(true)}
+          onAddStock={onOpenInventory}
         />
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">

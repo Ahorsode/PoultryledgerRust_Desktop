@@ -111,8 +111,8 @@ impl FeedType {
 
 // ---------------------------------------------------------------- stock items
 
-/// `inventory.create` from the feed screen's "Add inventory item" form.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `inventory.create`, from the stock screen and the feed screen's "Add inventory item" form.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct InventoryCreateArgs {
     pub id: String,
@@ -121,6 +121,22 @@ pub struct InventoryCreateArgs {
     pub unit: String,
     pub category: Option<String>,
     pub at: String,
+    // The stock screen's form also sends these (`inventory.rs`); the feed
+    // screen's does not.
+    #[serde(default)]
+    pub cost_per_unit: Option<Quantity>,
+    #[serde(default)]
+    pub supplier_id: Option<String>,
+    #[serde(default)]
+    pub usage_type: Option<String>,
+    /// "full", "installments" or "none".
+    #[serde(default)]
+    pub payment_plan: Option<String>,
+    #[serde(default)]
+    pub amount_paid: Option<Quantity>,
+    /// For the purchase expense, when one is logged.
+    #[serde(default)]
+    pub expense_id: Option<String>,
 }
 
 pub fn authorize_inventory(ctx: &AuthContext) -> Result<(), DomainError> {

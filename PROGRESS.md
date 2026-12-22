@@ -17,8 +17,12 @@
   `health_stock_expense.repair` (the purchase expense for priced health stock). Each writes the audit note
   the web writes. The web has no expenses page of its own; expenses are listed and added in the hub.
 
+- Stock screen: `inventory.create` now also takes the price, supplier and payment (it logs the purchase
+  expense and adds what is owed to the supplier's balance); `inventory.update` and `inventory.delete` are
+  new. No schema change. The feed screen's "Add feed stock" opens it, replacing the stopgap form.
+
 ### Next in P4
-Inventory, then sales and orders, then the flock page's money parts (they need sales and expenses).
+Sales and orders, then the flock page's money parts (they need sales and expenses).
 
 ## P3 – Daily operations (offline, done)
 
@@ -153,6 +157,13 @@ option that changes neither the web app nor the live database: the offline core.
 - **Supplier "Orders" are stock items.** The supplier card's "Orders" and "Total paid" count the stock
   items linked to the supplier (level × cost), not purchases or expenses; the statement also lists
   expenses. The desktop copies this.
+- **Medicine and vaccines bought through the stock form are counted twice in Finance.** Adding a priced item
+  that is paid for logs an "Inventory Purchase" expense. The next visit to Finance finds no "Health stock
+  cost" expense for it and logs the cost again. The desktop copies this.
+- **Vaccine purchases are filed under "Other"**, because the stock form only maps feed and medicine to an
+  expense category.
+- **Editing stock shows payment choices that do nothing**, and clearing an item's price or supplier keeps
+  the old one. The web's edit also does not check that the supplier belongs to the farm.
 - **"It cost nothing" never stops the flock cost prompt.** The prompt saves 0.001 as the flock's buying
   cost, but the column keeps two decimals, so it is stored as 0 and the flock is asked about again on the
   next visit; it also logs a 0.00 "Initial cost" expense each time. The desktop copies this.

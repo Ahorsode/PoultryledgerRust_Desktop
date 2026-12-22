@@ -15,6 +15,7 @@ use crate::finance::{
 use crate::flock::{FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use crate::health::{ItemRegisterArgs, ScheduleDeleteArgs, SchedulesCreateArgs, StatusArgs};
 use crate::house::{HouseArgs, HouseDeleteArgs};
+use crate::inventory::{InventoryDeleteArgs, InventoryUpdateArgs};
 use crate::mortality::{
     HealthEventArgs, IsolationDeathArgs, IsolationReturnArgs, IsolationRoomArgs,
 };
@@ -54,6 +55,10 @@ pub enum Mutation {
     EggDelete(EggDeleteArgs),
     #[serde(rename = "inventory.create")]
     InventoryCreate(InventoryCreateArgs),
+    #[serde(rename = "inventory.update")]
+    InventoryUpdate(InventoryUpdateArgs),
+    #[serde(rename = "inventory.delete")]
+    InventoryDelete(InventoryDeleteArgs),
     #[serde(rename = "feed_formulation.create")]
     FormulationCreate(FormulationCreateArgs),
     #[serde(rename = "feeding.create")]
@@ -110,6 +115,8 @@ impl Mutation {
             Mutation::EggUpdate(_) => "egg_production.update",
             Mutation::EggDelete(_) => "egg_production.delete",
             Mutation::InventoryCreate(_) => "inventory.create",
+            Mutation::InventoryUpdate(_) => "inventory.update",
+            Mutation::InventoryDelete(_) => "inventory.delete",
             Mutation::FormulationCreate(_) => "feed_formulation.create",
             Mutation::FeedingCreate(_) => "feeding.create",
             Mutation::FeedingUpdate(_) => "feeding.update",

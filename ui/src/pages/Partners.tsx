@@ -55,7 +55,7 @@ export function PartnerForm({
   kind: PartnerKind;
   currency: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (id: string) => void;
 }) {
   const toast = useToast();
   const t = TEXT[kind];
@@ -69,7 +69,7 @@ export function PartnerForm({
     const field = (name: string) => String(form.get(name) ?? "");
     setIsSubmitting(true);
     try {
-      await api.partnerCreate(kind, {
+      const saved = await api.partnerCreate(kind, {
         name: field("name"),
         phone: field("phone"),
         email: field("email"),
@@ -77,7 +77,7 @@ export function PartnerForm({
         balanceOwed: String(Number(balanceOwed) || 0),
       });
       toast.success(t.added);
-      onSaved();
+      onSaved(saved.id);
       onClose();
     } catch (err) {
       toast.error(errorMessage(err) || "That could not be saved. Try again.");

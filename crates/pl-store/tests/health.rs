@@ -283,6 +283,7 @@ fn lower_case_categories_are_not_health_stock() {
                 unit: "sachet".into(),
                 category: Some("medicine".into()),
                 at: AT.into(),
+                ..Default::default()
             }),
         )
         .unwrap();

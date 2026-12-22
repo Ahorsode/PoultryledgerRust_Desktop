@@ -49,6 +49,7 @@ fn setup() -> (Store, AuthContext) {
         unit: "bags".into(),
         category: Some("FEED".into()),
         at: AT.into(),
+        ..Default::default()
     }));
     (store, ctx)
 }

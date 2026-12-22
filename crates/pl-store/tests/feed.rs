@@ -59,6 +59,7 @@ fn item(id: &str, name: &str, stock: &str, category: &str) -> Mutation {
         unit: "bags".into(),
         category: Some(category.into()),
         at: AT.into(),
+        ..Default::default()
     })
 }
 

@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { FlockDetailView } from "../bindings/FlockDetailView";
 import type { PartnerInput } from "../bindings/PartnerInput";
 import type { FinanceData } from "../bindings/FinanceData";
+import type { InventoryPageView } from "../bindings/InventoryPageView";
+import type { InventoryUsageView } from "../bindings/InventoryUsageView";
 import type { LedgerInput } from "../bindings/LedgerInput";
 import type { BatchFinancialsInput } from "../bindings/BatchFinancialsInput";
 import type { PartnerStatView } from "../bindings/PartnerStatView";
@@ -80,6 +82,10 @@ export const api = {
 
   feedData: () => invoke<FeedData>("feed_data"),
   inventoryCreate: (input: StockItemInput) => invoke<Saved>("inventory_create", { input }),
+  inventoryUpdate: (id: string, input: StockItemInput) => invoke<void>("inventory_update", { id, input }),
+  inventoryDelete: (id: string, reason: string) => invoke<void>("inventory_delete", { id, reason }),
+  inventoryPage: (usedUp: boolean) => invoke<InventoryPageView>("inventory_page", { usedUp }),
+  inventoryUsage: (id: string) => invoke<InventoryUsageView | null>("inventory_usage", { id }),
   formulationCreate: (input: FormulationInput) => invoke<Saved>("formulation_create", { input }),
   feedingCreate: (input: FeedingInput) => invoke<Saved>("feeding_create", { input }),
   feedingUpdate: (id: string, input: FeedingInput) => invoke<null>("feeding_update", { id, input }),

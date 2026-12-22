@@ -14,6 +14,7 @@ pub mod flock;
 pub mod health;
 pub mod house;
 pub mod ids;
+pub mod inventory;
 pub mod livestock;
 pub mod money;
 pub mod mortality;

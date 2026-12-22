@@ -11,9 +11,11 @@ mod migrations;
 
 pub mod apply;
 pub mod apply_finance;
+mod apply_inventory;
 pub mod context;
 pub mod detail;
 pub mod finance;
+pub mod inventory;
 pub mod outbox;
 pub mod partners;
 pub mod profile;

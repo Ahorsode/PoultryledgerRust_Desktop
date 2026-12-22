@@ -21,6 +21,7 @@ use pl_domain::health::{
     SchedulesCreateArgs, StatusArgs,
 };
 use pl_domain::house::{HouseArgs, HouseDeleteArgs};
+use pl_domain::inventory::{InventoryDeleteArgs, InventoryUpdateArgs};
 use pl_domain::livestock::{livestock_unit, LivestockType};
 use pl_domain::money::{Money, Quantity};
 use pl_domain::mortality::{
@@ -31,6 +32,7 @@ use pl_domain::partner::{PartnerCreateArgs, PartnerKind};
 use pl_domain::weight::WeightLogArgs;
 use pl_domain::{new_id, time, Decimal, DomainError, Mutation};
 use pl_store::apply::ApplyError;
+use pl_store::inventory::{InventoryPageView, InventoryUsageView};
 use pl_store::outbox::OutboxCounts;
 use pl_store::partners::{PartnerStatView, StatementView};
 use pl_store::rusqlite::OptionalExtension;
@@ -149,6 +151,7 @@ pub struct Session {
     pub can_edit_eggs: bool,
     pub can_view_feeding: bool,
     pub can_edit_feeding: bool,
+    pub can_view_inventory: bool,
     pub can_edit_inventory: bool,
     pub can_view_health: bool,
     pub can_edit_health: bool,
@@ -206,6 +209,7 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_edit_eggs: ctx.can(Module::Eggs, Action::Edit),
             can_view_feeding: ctx.can(Module::Feeding, Action::View),
             can_edit_feeding: ctx.can(Module::Feeding, Action::Edit),
+            can_view_inventory: ctx.can(Module::Inventory, Action::View),
             can_edit_inventory: ctx.can(Module::Inventory, Action::Edit),
             can_view_health: ctx.can(Module::Health, Action::View),
             can_edit_health: ctx.can(Module::Health, Action::Edit),
@@ -751,7 +755,8 @@ fn quantity(text: &str) -> Quantity {
     Quantity::from_db_text(text.trim()).unwrap_or(Quantity::ZERO)
 }
 
-/// The feed screen's "Add inventory item" form.
+/// A stock item, from the stock screen's form or the feed screen's "Add
+/// inventory item" form (which sends only the first four fields).
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -760,6 +765,26 @@ pub struct StockItemInput {
     pub stock_level: String,
     pub unit: String,
     pub category: String,
+    #[ts(optional)]
+    #[serde(default)]
+    pub cost_per_unit: Option<String>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub supplier_id: Option<String>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub usage_type: Option<String>,
+    /// "full", "installments" or "none"; only when adding.
+    #[ts(optional)]
+    #[serde(default)]
+    pub payment_plan: Option<String>,
+    #[ts(optional)]
+    #[serde(default)]
+    pub amount_paid: Option<String>,
+}
+
+fn opt_quantity(text: Option<String>) -> Option<Quantity> {
+    text.filter(|t| !t.trim().is_empty()).map(|t| quantity(&t))
 }
 
 #[tauri::command]
@@ -775,9 +800,77 @@ pub fn inventory_create(state: State<'_, AppState>, input: StockItemInput) -> Re
                 unit: input.unit,
                 category: Some(input.category),
                 at: time::now(),
+                cost_per_unit: opt_quantity(input.cost_per_unit),
+                supplier_id: input.supplier_id.filter(|s| !s.is_empty()),
+                usage_type: input.usage_type,
+                payment_plan: input.payment_plan,
+                amount_paid: opt_quantity(input.amount_paid),
+                expense_id: Some(new_id()),
             }),
         )?;
         Ok(Saved { id })
+    })
+}
+
+#[tauri::command]
+pub fn inventory_update(state: State<'_, AppState>, id: String, input: StockItemInput) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::InventoryUpdate(InventoryUpdateArgs {
+                id,
+                item_name: input.item_name,
+                stock_level: quantity(&input.stock_level),
+                unit: input.unit,
+                category: Some(input.category),
+                cost_per_unit: opt_quantity(input.cost_per_unit),
+                supplier_id: input.supplier_id.filter(|s| !s.is_empty()),
+                usage_type: input.usage_type,
+                expense_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn inventory_delete(state: State<'_, AppState>, id: String, reason: String) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::InventoryDelete(InventoryDeleteArgs {
+                id,
+                reason,
+                delete_log_id: new_id(),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+/// `getInventoryPageData('active' | 'used_up')`.
+#[tauri::command]
+pub fn inventory_page(state: State<'_, AppState>, used_up: bool) -> Res<InventoryPageView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::inventory::inventory_page(
+            store.conn(),
+            &ctx.farm_id,
+            used_up,
+        )?)
+    })
+}
+
+/// `getInventoryItemWithUsage`; nothing when the item is gone.
+#[tauri::command]
+pub fn inventory_usage(state: State<'_, AppState>, id: String) -> Res<Option<InventoryUsageView>> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::inventory::inventory_usage(
+            store.conn(),
+            &ctx.farm_id,
+            &id,
+        )?)
     })
 }
 

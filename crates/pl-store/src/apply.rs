@@ -3,12 +3,12 @@
 //! same rows. Rules and messages follow the web server actions.
 
 use crate::apply_finance as fin;
+use crate::apply_inventory as inv;
 use crate::health;
 use pl_domain::access::AuthContext;
 use pl_domain::eggs::{self, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
 use pl_domain::feed::{
     self, FeedingCreateArgs, FeedingDeleteArgs, FeedingUpdateArgs, FormulationCreateArgs,
-    InventoryCreateArgs,
 };
 use pl_domain::flock::{self, FlockCreateArgs, FlockDeleteArgs, FlockRestoreArgs, FlockUpdateArgs};
 use pl_domain::health::{
@@ -34,7 +34,7 @@ pub enum ApplyError {
     Sqlite(#[from] rusqlite::Error),
 }
 
-pub(crate) type Result<T> = std::result::Result<T, ApplyError>;
+pub type Result<T> = std::result::Result<T, ApplyError>;
 
 /// Runs SQL; any database error becomes the web's generic message for that action.
 pub(crate) fn or_fail<T>(r: rusqlite::Result<T>, message: &str) -> Result<T> {
@@ -64,7 +64,15 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::EggCreate(a) => Mutation::EggCreate(egg_create(tx, ctx, a)?),
         Mutation::EggUpdate(a) => Mutation::EggUpdate(egg_update(tx, ctx, a)?),
         Mutation::EggDelete(a) => Mutation::EggDelete(egg_delete(tx, ctx, a)?),
-        Mutation::InventoryCreate(a) => Mutation::InventoryCreate(inventory_create(tx, ctx, a)?),
+        Mutation::InventoryCreate(a) => {
+            Mutation::InventoryCreate(inv::inventory_create(tx, ctx, a)?)
+        }
+        Mutation::InventoryUpdate(a) => {
+            Mutation::InventoryUpdate(inv::inventory_update(tx, ctx, a)?)
+        }
+        Mutation::InventoryDelete(a) => {
+            Mutation::InventoryDelete(inv::inventory_delete(tx, ctx, a)?)
+        }
         Mutation::FormulationCreate(a) => {
             Mutation::FormulationCreate(formulation_create(tx, ctx, a)?)
         }
@@ -698,33 +706,6 @@ fn egg_delete(tx: &Transaction<'_>, ctx: &AuthContext, a: EggDeleteArgs) -> Resu
 
 fn read_quantity(text: &str) -> Money {
     Money::from_db_text(text).unwrap_or(Money::ZERO)
-}
-
-fn inventory_create(
-    tx: &Transaction<'_>,
-    ctx: &AuthContext,
-    a: InventoryCreateArgs,
-) -> Result<InventoryCreateArgs> {
-    feed::authorize_inventory(ctx)?;
-    or_fail(
-        tx.execute(
-            r#"INSERT INTO inventory (id, "itemName", "stockLevel", unit, category, "userId",
-                   "createdAt", "updatedAt", "farmId")
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)"#,
-            params![
-                a.id,
-                a.item_name,
-                a.stock_level.to_db_text(),
-                a.unit,
-                a.category,
-                ctx.user_id,
-                a.at,
-                ctx.farm_id
-            ],
-        ),
-        feed::ITEM_CREATE_FAILED,
-    )?;
-    Ok(a)
 }
 
 /// A stock item or feed mix's name and stock, if it belongs to this farm.

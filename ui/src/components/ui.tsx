@@ -165,6 +165,7 @@ export function Select({
   options,
   className,
   children,
+  optional,
   ...props
 }: React.SelectHTMLAttributes<HTMLSelectElement> & {
   label: string;
@@ -172,10 +173,11 @@ export function Select({
   error?: string | null;
   /** Or pass `<option>` / `<optgroup>` children. */
   options?: Array<{ label: string; value: string }>;
+  optional?: boolean;
 }) {
   const id = useId();
   return (
-    <FieldShell id={id} label={label} hint={hint} error={error} required={props.required}>
+    <FieldShell id={id} label={label} hint={hint} error={error} required={props.required} optional={optional}>
       <select
         id={id}
         aria-invalid={error ? true : undefined}
@@ -201,12 +203,14 @@ export function Segmented<T extends string>({
   value,
   onChange,
   options,
+  disabled,
 }: {
   label: string;
   hint?: string;
   value: T;
   onChange: (value: T) => void;
   options: Array<{ label: string; value: T; icon?: ReactNode }>;
+  disabled?: boolean;
 }) {
   return (
     <div className="space-y-1.5">
@@ -218,9 +222,10 @@ export function Segmented<T extends string>({
             type="button"
             role="radio"
             aria-checked={value === o.value}
+            disabled={disabled}
             onClick={() => onChange(o.value)}
             className={cn(
-              "inline-flex h-8 items-center rounded-lg px-3 text-[13px] transition-colors",
+              "inline-flex h-8 items-center rounded-lg px-3 text-[13px] transition-colors disabled:cursor-not-allowed disabled:opacity-50",
               value === o.value ? "bg-accent font-semibold text-accent-fg shadow-sm" : "text-fg-2 hover:bg-fg/[0.04] hover:text-fg",
             )}
           >
@@ -310,8 +315,8 @@ export function FormSummaryRow({ label, value, strong = false }: { label: ReactN
   );
 }
 
-export function FormRow({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{children}</div>;
+export function FormRow({ children, alwaysInline = false }: { children: ReactNode; alwaysInline?: boolean }) {
+  return <div className={cn("grid gap-4 sm:grid-cols-2", alwaysInline ? "grid-cols-2" : "grid-cols-1")}>{children}</div>;
 }
 
 export function FormActions({ note, children }: { note?: ReactNode; children: ReactNode }) {
