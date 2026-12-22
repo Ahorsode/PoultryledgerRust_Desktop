@@ -33,6 +33,7 @@ const catalog: LivestockCatalog = { categories: [], growthTargets: [], statuses:
 
 function show(canEdit: boolean) {
   const onOpen = vi.fn();
+  const onSell = vi.fn();
   render(
     <ToastProvider>
       <FlocksPage
@@ -45,13 +46,24 @@ function show(canEdit: boolean) {
         canManageHouses={false}
         onChanged={vi.fn()}
         onOpen={onOpen}
+        onSell={onSell}
       />
     </ToastProvider>,
   );
-  return { user: userEvent.setup(), onOpen };
+  return { user: userEvent.setup(), onOpen, onSell };
 }
 
 describe("FlocksPage", () => {
+  it("offers Quick sell to people who can edit flocks", async () => {
+    const { user, onSell, onOpen } = show(true);
+    await user.click(screen.getByRole("button", { name: "Quick sell" }));
+    expect(onSell).toHaveBeenCalledWith("b1");
+    expect(onOpen).not.toHaveBeenCalled();
+    cleanup();
+    show(false);
+    expect(screen.queryByRole("button", { name: "Quick sell" })).toBeNull();
+  });
+
   it("opens a unit's page from Manage, even without edit rights", async () => {
     const { user, onOpen } = show(false);
     expect(screen.queryByRole("button", { name: "Edit unit" })).toBeNull();

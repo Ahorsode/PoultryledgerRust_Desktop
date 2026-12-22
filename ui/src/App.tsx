@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, Bird, CloudOff, Egg, HeartPulse, Home, LayoutDashboard, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
+import { Activity, Banknote, Bird, CloudOff, Egg, HeartPulse, Home, LayoutDashboard, ShieldAlert, Truck, Users, Wallet, Wheat, XCircle } from "lucide-react";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { EggLogView } from "./bindings/EggLogView";
 import type { EggSettingsView } from "./bindings/EggSettingsView";
@@ -30,10 +30,11 @@ import QuarantinePage from "./pages/Quarantine";
 import PartnersPage from "./pages/Partners";
 import PartnerStatementPage from "./pages/PartnerStatement";
 import FinancePage from "./pages/Finance";
+import SalesPage from "./pages/Sales";
 import InventoryPage from "./pages/Inventory";
 import InventoryUsagePage from "./pages/InventoryUsage";
 
-type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "customers" | "suppliers" | "finance" | "inventory";
+type Page = "flocks" | "houses" | "eggs" | "feed" | "mortality" | "quarantine" | "health" | "sales" | "customers" | "suppliers" | "finance" | "inventory";
 
 type NavItem = {
   page: Page;
@@ -64,6 +65,13 @@ const NAV_GROUPS: Array<{ name: string; items: NavItem[] }> = [
   {
     name: "Business",
     items: [
+      {
+        page: "sales",
+        label: "Sales",
+        Icon: Banknote,
+        roles: ["OWNER", "MANAGER", "WORKER", "CASHIER", "ACCOUNTANT", "FINANCE_OFFICER"],
+        canView: (s) => s.canViewSales,
+      },
       {
         page: "customers",
         label: "Customers",
@@ -149,6 +157,8 @@ export default function App() {
   /** The open customer's or supplier's statement. */
   const [partnerId, setPartnerId] = useState<string | null>(null);
   const [stockItemId, setStockItemId] = useState<string | null>(null);
+  /** The flock a "Quick sell" starts on (`/dashboard/sales?sellBatchId=`). */
+  const [sellFlockId, setSellFlockId] = useState<string | null>(null);
   const closeStatement = useCallback(() => setPartnerId(null), []);
 
   const load = useCallback(async () => {
@@ -239,6 +249,7 @@ export default function App() {
                         setFlockId(null);
                         setPartnerId(null);
                         setStockItemId(null);
+                        setSellFlockId(null);
                       }}
                       icon={<Icon className="h-4 w-4" strokeWidth={1.5} />}
                       label={label}
@@ -292,6 +303,10 @@ export default function App() {
                 canManageHouses={session.canManageHouses}
                 onChanged={load}
                 onOpen={setFlockId}
+                onSell={(id) => {
+                  setSellFlockId(id);
+                  setPage("sales");
+                }}
               />
             ) : page === "eggs" ? (
               <EggsPage
@@ -346,6 +361,16 @@ export default function App() {
                 eggsPerCrate={data.eggSettings.eggsPerCrate}
                 onChanged={load}
                 onOpenItem={setStockItemId}
+              />
+            ) : page === "sales" ? (
+              <SalesPage
+                key={sellFlockId ?? "sales"}
+                canEdit={session.canEditSales}
+                canViewCustomers={session.canViewCustomers}
+                currency={currency}
+                sellFlockId={sellFlockId}
+                onChanged={load}
+                onOpenCustomers={() => setPage("customers")}
               />
             ) : page === "finance" ? (
               <FinancePage data={data.finance} currency={currency} canEdit={session.canEditFinance} onChanged={load} />

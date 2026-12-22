@@ -21,8 +21,20 @@
   expense and adds what is owed to the supplier's balance); `inventory.update` and `inventory.delete` are
   new. No schema change. The feed screen's "Add feed stock" opens it, replacing the stopgap form.
 
+- Sales and orders: schema v9 (`sales_settings`, `order_item_batch_allocations`). `order.create` prices and
+  checks every line again from the farm's own records, takes eggs from the oldest collections, splits the
+  revenue across the flocks they came from and keeps one ledger row per order; `order.status` completes,
+  cancels and puts goods back; `payment.record` settles part or all of what is owed. The invoice is drawn
+  by the web's jsPDF code; Rust saves it to Downloads (never over another file) and opens only
+  `https://web.whatsapp.com/send?` links. Offline orders have no invoice number yet, so the invoice shows
+  the end of the order's id until the server gives one.
+- The debug build has been opened and every screen looked at through the web view's debugging port (works
+  with the screen locked): start it with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333`. Nothing was saved that way, so
+  recording a sale, saving an invoice and opening WhatsApp have been tested only by the automated tests.
+
 ### Next in P4
-Sales and orders, then the flock page's money parts (they need sales and expenses).
+The flock page's money parts and the eggs screen's Sales tab.
 
 ## P3 – Daily operations (offline, done)
 
@@ -49,9 +61,8 @@ Sales and orders, then the flock page's money parts (they need sales and expense
   death series in Rust, and lists the feed for the quick log. Livestock rows open it (Manage button or
   double-click) and so does "Explore" on the mortality history. Finance parts wait for P4.
 - Climate: the web route only redirects to Houses, which shows no climate readings; nothing to port.
-- Eggs, feed, health and the flock page have not been clicked through in a debug build yet (the screen
-  was in use, then locked); the debug build succeeds and Rust and UI tests cover them.
-- P3 is done apart from that click-through.
+- Eggs, feed, health and the flock page were opened in a debug build during P4 and display correctly;
+  saving from them is covered by Rust and UI tests only.
 
 ## P2 (offline part) – Houses and Flocks (done)
 
@@ -174,6 +185,20 @@ option that changes neither the web app nor the live database: the offline core.
   because the web's action returns the error without undoing the price. The desktop does the same.
 - **Audit notes format money with commas** ("GHS 1,200.00"); the web uses the currency's home style
   (for example "EUR 1.200,00"). Only the note text differs.
+- **Workers can be refused at the farm's own price.** The server prices eggs one by one to two decimals, so
+  a crate at 40.00 becomes 30 x 1.33 = 39.90, while the form asks for exactly 40.00. For people who cannot
+  change prices the two may not match and the sale is refused. The desktop copies the server's sums.
+- **Cancelling an order leaves the money behind.** The customer still owes the unpaid part and the ledger
+  entry stays. The desktop copies this.
+- **"Record payment" hardly ever shows.** Credit sales handed over at once are COMPLETED, and the button
+  only shows on PENDING orders. Settling them in Finance does not lower what the customer owes.
+- **Who may record payments differs between button and server.** Cashiers see it and are refused; managers
+  are allowed and have no button.
+- **`updateOrderStatus` checks no sales permission** (only a rule for cashiers and paid orders).
+- **A sale paid in full and completed at once gets no paid date.**
+- **The payment dialog starts at the sale's full total**, even after a part payment.
+- **Every invoice says "Amount Paid" with the full total**, also for sales on credit, and always shows 15%
+  tax as included. The desktop prints the same.
 - **Server side of sync.** The owner said this project builds only the desktop app and uses the web app
   (`poultry-pms`) as the blueprint, so the web repo is not being changed. The prompt's P1 (migrations,
   `/api/desktop/*` endpoints, Ed25519 license blob) lives in the web app. Options: (a) allow those additive

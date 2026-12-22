@@ -21,6 +21,7 @@ pub mod mortality;
 pub mod mutation;
 pub mod partner;
 pub mod role;
+pub mod sale;
 pub mod time;
 pub mod weight;
 

@@ -1,9 +1,8 @@
 // Port of poultry-pms src/app/dashboard/flocks (page, LivestockTable,
-// FlockActions, flock-ui). Quick sell and the Manage page come in later
-// phases, so those row buttons are not shown yet.
+// FlockActions, flock-ui).
 
 import { useMemo, useState } from "react";
-import { Bird, Pencil, Plus, Skull, Trash2 } from "lucide-react";
+import { Bird, Pencil, Plus, ShoppingCart, Skull, Trash2 } from "lucide-react";
 import type { FlockView } from "../bindings/FlockView";
 import type { HouseView } from "../bindings/HouseView";
 import type { IsolationRoomView } from "../bindings/IsolationRoomView";
@@ -200,6 +199,7 @@ export default function FlocksPage({
   canManageHouses,
   onChanged,
   onOpen,
+  onSell,
 }: {
   flocks: FlockView[];
   houses: HouseView[];
@@ -211,6 +211,8 @@ export default function FlocksPage({
   onChanged: () => void;
   /** Opens the unit's Manage page. */
   onOpen: (id: string) => void;
+  /** Opens Sales with the form on this flock. */
+  onSell: (id: string) => void;
 }) {
   const [speciesFilter, setSpeciesFilter] = useState<SpeciesFilter>("ALL");
   const [lifecycleFilter, setLifecycleFilter] = useState<LifecycleFilter>("ACTIVE");
@@ -275,6 +277,9 @@ export default function FlocksPage({
           >
             <Skull {...QUICK_ICON} />
           </button>
+          <button type="button" aria-label="Quick sell" title="Quick sell" onClick={() => onSell(f.id)} className={quickButtonClass("sell")}>
+            <ShoppingCart {...QUICK_ICON} />
+          </button>
           <button type="button" aria-label="Edit unit" title="Edit unit" onClick={() => setEditing(f)} className={quickButtonClass("edit")}>
             <Pencil {...QUICK_ICON} />
           </button>
@@ -326,12 +331,12 @@ export default function FlocksPage({
             <table className="min-w-full">
               <thead>
                 <tr className="border-b border-fg/[0.08] text-left text-sm text-fg-3">
-                  <th scope="col" className="h-11 px-5 font-semibold">Unit</th>
-                  <th scope="col" className="h-11 px-5 font-semibold">Type and breed</th>
-                  <th scope="col" className="h-11 px-5 font-semibold">Head count</th>
-                  <th scope="col" className="h-11 px-5 font-semibold">Arrived</th>
-                  <th scope="col" className="h-11 px-5 font-semibold">Status</th>
-                  <th scope="col" className="h-11 px-5 text-right font-semibold">
+                  <th scope="col" className="h-11 px-4 font-semibold">Unit</th>
+                  <th scope="col" className="h-11 px-4 font-semibold">Type and breed</th>
+                  <th scope="col" className="h-11 px-4 font-semibold">Head count</th>
+                  <th scope="col" className="h-11 px-4 font-semibold">Arrived</th>
+                  <th scope="col" className="h-11 px-4 font-semibold">Status</th>
+                  <th scope="col" className="h-11 px-4 text-right font-semibold">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -344,24 +349,24 @@ export default function FlocksPage({
                     title="Double-click to manage"
                     className="cursor-pointer select-none transition-colors hover:bg-fg/[0.04]"
                   >
-                    <td className="max-w-[220px] px-5 py-4 align-top">
+                    <td className="max-w-[220px] px-4 py-4 align-top">
                       <p className="truncate text-base font-semibold text-fg">{f.batchName || `Unit ${index + 1}`}</p>
                       <p className="mt-0.5 truncate text-sm font-medium text-fg-3">{f.houseName || "No house assigned"}</p>
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 align-top">
+                    <td className="whitespace-nowrap px-4 py-4 align-top">
                       <p className="text-base font-semibold text-fg">{f.typeLabel}</p>
                       <p className="mt-0.5 text-sm font-medium text-fg-3">{f.breedLabel}</p>
                     </td>
-                    <td className="w-56 min-w-48 px-5 py-4 align-top">
+                    <td className="w-56 min-w-48 px-4 py-4 align-top">
                       <HeadCount f={f} />
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 align-top font-mono text-[15px] font-semibold tabular-nums text-fg-2">
+                    <td className="whitespace-nowrap px-4 py-4 align-top font-mono text-[15px] font-semibold tabular-nums text-fg-2">
                       {formatShortDate(f.arrivalDate)}
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 align-top">
+                    <td className="whitespace-nowrap px-4 py-4 align-top">
                       <StatusText f={f} />
                     </td>
-                    <td className="whitespace-nowrap px-5 py-3 align-top">
+                    <td className="whitespace-nowrap px-4 py-3 align-top">
                       <div className="flex items-center justify-end gap-2">
                         <WorkerStamp f={f} />
                         {rowActions(f)}

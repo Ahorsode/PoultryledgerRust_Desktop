@@ -29,6 +29,9 @@ use pl_domain::mortality::{
     IsolationRoomArgs, MORTALITY_REASONS,
 };
 use pl_domain::partner::{PartnerCreateArgs, PartnerKind};
+use pl_domain::sale::{
+    DiscountType, EggUnit, OrderCreateArgs, OrderStatusArgs, PaymentRecordArgs, SaleItemArgs,
+};
 use pl_domain::weight::WeightLogArgs;
 use pl_domain::{new_id, time, Decimal, DomainError, Mutation};
 use pl_store::apply::ApplyError;
@@ -159,6 +162,8 @@ pub struct Session {
     pub can_edit_customers: bool,
     pub can_view_finance: bool,
     pub can_edit_finance: bool,
+    pub can_view_sales: bool,
+    pub can_edit_sales: bool,
     /// `farms.country`: when set, it decides the currency (`getFarmMoney`).
     pub farm_country: Option<String>,
     /// `farm_settings.currency`, used when the farm has no country.
@@ -217,6 +222,8 @@ pub fn session(state: State<'_, AppState>) -> Res<Session> {
             can_edit_customers: ctx.can(Module::Customers, Action::Edit),
             can_view_finance: ctx.can(Module::Finance, Action::View),
             can_edit_finance: ctx.can(Module::Finance, Action::Edit),
+            can_view_sales: ctx.can(Module::Sales, Action::View),
+            can_edit_sales: ctx.can(Module::Sales, Action::Edit),
             farm_country,
             settings_currency,
         })
@@ -1689,4 +1696,231 @@ pub fn health_item_cost(
         }
         Ok(())
     })
+}
+
+// ---------------------------------------------------------------- sales
+
+/// Everything the sales screen shows (sales `page.tsx`).
+#[tauri::command]
+pub fn sales_data(state: State<'_, AppState>) -> Res<pl_store::sales::SalesPageView> {
+    with_store(&state, |store, ctx| {
+        Ok(pl_store::sales::sales_page(store.conn(), ctx)?)
+    })
+}
+
+/// One line of `SalesForm`, free units included in the quantity.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SaleItemInput {
+    pub description: String,
+    /// Crates for eggs.
+    pub quantity: String,
+    pub unit_price: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub inventory_id: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub livestock_id: Option<String>,
+    /// "fifo" or "batch".
+    #[serde(default)]
+    #[ts(optional)]
+    pub egg_allocation_mode: Option<String>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub egg_batch_id: Option<String>,
+    pub line_discount_amount: String,
+    /// "flat", "percent" or "item".
+    pub line_discount_type: String,
+}
+
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrderInput {
+    #[serde(default)]
+    #[ts(optional)]
+    pub customer_id: Option<String>,
+    pub discount_amount: String,
+    pub total_cash_received: String,
+    /// The `datetime-local` value.
+    pub order_date: String,
+    pub payment_method: String,
+    pub payment_reference: String,
+    pub payment_account_name: String,
+    #[serde(default)]
+    #[ts(optional)]
+    pub complete_now: Option<bool>,
+    pub currency: String,
+    pub items: Vec<SaleItemInput>,
+}
+
+#[tauri::command]
+pub fn order_create(state: State<'_, AppState>, input: OrderInput) -> Res<Saved> {
+    with_store(&state, |store, ctx| {
+        let id = new_id();
+        let items = input
+            .items
+            .into_iter()
+            .map(|i| SaleItemArgs {
+                id: new_id(),
+                description: i.description,
+                quantity: decimal_or_zero(&i.quantity),
+                unit_price: decimal_or_zero(&i.unit_price),
+                inventory_id: i.inventory_id,
+                livestock_id: i.livestock_id,
+                egg_allocation_mode: i.egg_allocation_mode,
+                egg_batch_id: i.egg_batch_id,
+                egg_quantity_unit: EggUnit::Crate,
+                line_discount_amount: decimal_or_zero(&i.line_discount_amount),
+                line_discount_type: match i.line_discount_type.as_str() {
+                    "percent" => DiscountType::Percent,
+                    "item" => DiscountType::Item,
+                    _ => DiscountType::Flat,
+                },
+            })
+            .collect();
+        store.run_mutation(
+            ctx,
+            Mutation::OrderCreate(OrderCreateArgs {
+                id: id.clone(),
+                audit_id: new_id(),
+                customer_id: input.customer_id,
+                discount_amount: decimal_or_zero(&input.discount_amount),
+                total_cash_received: Some(decimal_or_zero(&input.total_cash_received)),
+                order_date: Some(input.order_date),
+                payment_method: input.payment_method,
+                payment_reference: Some(input.payment_reference),
+                payment_account_name: Some(input.payment_account_name),
+                complete_now: input.complete_now,
+                currency: input.currency,
+                items,
+                at: time::now(),
+            }),
+        )?;
+        Ok(Saved { id })
+    })
+}
+
+/// "Mark as completed" and "Cancel order".
+#[tauri::command]
+pub fn order_status(state: State<'_, AppState>, id: String, status: String) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::OrderStatus(OrderStatusArgs {
+                id,
+                status,
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn payment_record(
+    state: State<'_, AppState>,
+    customer_id: String,
+    order_id: String,
+    amount: String,
+    payment_date: String,
+) -> Res<()> {
+    with_store(&state, |store, ctx| {
+        store.run_mutation(
+            ctx,
+            Mutation::PaymentRecord(PaymentRecordArgs {
+                customer_id,
+                amount: decimal_or_zero(&amount),
+                order_id: Some(order_id),
+                payment_date: Some(payment_date),
+                at: time::now(),
+            }),
+        )?;
+        Ok(())
+    })
+}
+
+/// The file an invoice is saved as: never outside `dir`, and never over
+/// another file ("name (1).pdf", as a browser does).
+fn free_pdf_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let stem: String = name
+        .strip_suffix(".pdf")
+        .unwrap_or(name)
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect();
+    let mut path = dir.join(format!("{stem}.pdf"));
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}).pdf"));
+        n += 1;
+    }
+    path
+}
+
+/// Saves the invoice the UI drew into the Downloads folder and says where.
+#[tauri::command]
+pub fn invoice_save(app: tauri::AppHandle, file_name: String, data: Vec<u8>) -> Res<String> {
+    use tauri::Manager;
+    let failed = |e: String| {
+        tracing::error!(error = %e, "saving an invoice failed");
+        CommandError::msg("The invoice could not be saved to your Downloads folder.")
+    };
+    if !data.starts_with(b"%PDF-") {
+        return Err(failed("not a PDF".into()));
+    }
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| failed(e.to_string()))?;
+    let path = free_pdf_path(&dir, &file_name);
+    std::fs::write(&path, data).map_err(|e| failed(e.to_string()))?;
+    Ok(path.display().to_string())
+}
+
+const WHATSAPP_SEND: &str = "https://web.whatsapp.com/send?";
+
+/// Opens WhatsApp Web in the person's own browser. Only that address: the
+/// window must not be able to open anything else.
+#[tauri::command]
+pub fn whatsapp_open(app: tauri::AppHandle, url: String) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    if !url.starts_with(WHATSAPP_SEND) {
+        return Err(CommandError::msg("That link cannot be opened."));
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|e| {
+        tracing::error!(error = %e, "opening WhatsApp Web failed");
+        CommandError::msg("Your browser could not be opened.")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::free_pdf_path;
+
+    #[test]
+    fn invoices_stay_in_the_folder_and_keep_older_files() {
+        let dir = std::env::temp_dir().join(format!("pl-invoice-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let first = free_pdf_path(&dir, "HL-2026-000123_Ama.pdf");
+        assert_eq!(first, dir.join("HL-2026-000123_Ama.pdf"));
+        std::fs::write(&first, b"x").unwrap();
+        assert_eq!(
+            free_pdf_path(&dir, "HL-2026-000123_Ama.pdf"),
+            dir.join("HL-2026-000123_Ama (1).pdf")
+        );
+        let odd = free_pdf_path(&dir, "..\\..\\evil/../x.exe");
+        assert_eq!(odd.parent(), Some(dir.as_path()));
+        assert_eq!(odd.extension().unwrap(), "pdf");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

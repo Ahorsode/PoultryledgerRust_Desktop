@@ -1,8 +1,8 @@
 // Shared controls, styled with the web's classes (form/styles.ts, quick-action.ts,
 // flocks/flock-ui.tsx, ui/Dialog.tsx) so the desktop looks the same.
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Check, ChevronDown, Loader2, X } from "lucide-react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { AlertCircle, Check, ChevronDown, Loader2, Search, X } from "lucide-react";
 import { cn } from "../lib/format";
 
 export const fieldStyles = {
@@ -21,6 +21,7 @@ const QUICK_TONES = {
   open: "text-accent bg-accent/10 border-accent/30 hover:bg-accent/20",
   restore: "text-steel bg-steel/10 border-steel/30 hover:bg-steel/20",
   edit: "text-steel bg-steel/10 border-steel/30 hover:bg-steel/20",
+  sell: "text-accent bg-accent/10 border-accent/30 hover:bg-accent/20",
   mortality: "text-clay bg-clay/10 border-clay/30 hover:bg-clay/20",
   delete: "text-neg bg-neg/10 border-neg/30 hover:bg-neg/20",
 } as const;
@@ -128,6 +129,7 @@ export function Input({
   hint,
   error,
   unit,
+  leading,
   optional,
   className,
   ...props
@@ -135,17 +137,28 @@ export function Input({
   label: string;
   hint?: string;
   error?: string | null;
-  unit?: string;
+  unit?: ReactNode;
+  /** An icon at the start of the box. */
+  leading?: ReactNode;
   optional?: boolean;
 }) {
   const id = useId();
   return (
     <FieldShell id={id} label={label} hint={hint} error={error} required={props.required} optional={optional}>
       <div className="relative">
+        {leading ? (
+          <span className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-fg-3">{leading}</span>
+        ) : null}
         <input
           id={id}
           aria-invalid={error ? true : undefined}
-          className={cn(fieldStyles.control, error && fieldStyles.controlInvalid, unit && "pr-20", className)}
+          className={cn(
+            fieldStyles.control,
+            error && fieldStyles.controlInvalid,
+            unit ? "pr-20" : null,
+            leading ? "pl-11" : null,
+            className,
+          )}
           {...props}
         />
         {unit ? (
@@ -299,7 +312,17 @@ export function FormSummary({ title, children }: { title?: ReactNode; children: 
   );
 }
 
-export function FormSummaryRow({ label, value, strong = false }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
+export function FormSummaryRow({
+  label,
+  value,
+  strong = false,
+  tone = "default",
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  strong?: boolean;
+  tone?: "default" | "positive" | "negative";
+}) {
   return (
     <div
       className={cn(
@@ -308,7 +331,13 @@ export function FormSummaryRow({ label, value, strong = false }: { label: ReactN
       )}
     >
       <dt className={cn("min-w-0 text-sm", strong ? "font-medium text-fg" : "text-fg-2")}>{label}</dt>
-      <dd className={cn("shrink-0 text-right tabular-nums text-fg", strong ? "text-lg font-semibold" : "text-sm font-medium")}>
+      <dd
+        className={cn(
+          "shrink-0 text-right tabular-nums",
+          strong ? "text-lg font-semibold" : "text-sm font-medium",
+          tone === "positive" ? "text-accent" : tone === "negative" ? "text-neg" : "text-fg",
+        )}
+      >
         {value}
       </dd>
     </div>
@@ -579,17 +608,24 @@ export function OptionCards<T extends string>({
   onChange,
   options,
   cols = 2,
+  hideLabel,
 }: {
   label: string;
-  value: T;
+  value: T | undefined;
   onChange: (value: T) => void;
-  options: Array<{ value: T; label: string; description?: string; icon?: ReactNode }>;
-  cols?: 2 | 3;
+  options: Array<{ value: T; label: string; description?: string; icon?: ReactNode; aside?: ReactNode }>;
+  cols?: 1 | 2 | 3;
+  /** Name the group for screen readers only. */
+  hideLabel?: boolean;
 }) {
   return (
     <div className="space-y-1.5">
-      <p className={fieldStyles.label}>{label}</p>
-      <div role="radiogroup" aria-label={label} className={cn("grid grid-cols-1 gap-2", cols === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3")}>
+      {hideLabel ? null : <p className={fieldStyles.label}>{label}</p>}
+      <div
+        role="radiogroup"
+        aria-label={label}
+        className={cn("grid grid-cols-1 gap-2", cols === 2 && "sm:grid-cols-2", cols === 3 && "sm:grid-cols-3")}
+      >
         {options.map((option) => {
           const selected = option.value === value;
           return (
@@ -607,7 +643,10 @@ export function OptionCards<T extends string>({
             >
               {option.icon ? <span className={cn("mt-0.5 shrink-0", selected ? "text-accent" : "text-fg-3")}>{option.icon}</span> : null}
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-semibold leading-5 text-fg">{option.label}</span>
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm font-semibold leading-5 text-fg">{option.label}</span>
+                  {option.aside ? <span className="shrink-0 text-[13px] text-fg-2">{option.aside}</span> : null}
+                </span>
                 {option.description ? <span className="mt-0.5 block text-[13px] leading-5 text-fg-2">{option.description}</span> : null}
               </span>
               <span
@@ -628,15 +667,23 @@ export function OptionCards<T extends string>({
 }
 
 /** The web's `FormSteps`: where a multi-step form is. */
-export function FormSteps({ steps, current }: { steps: Array<{ id: string; label: string }>; current: number }) {
+export function FormSteps({
+  steps,
+  current,
+  onStepClick,
+}: {
+  steps: Array<{ id: string; label: string }>;
+  current: number;
+  /** Makes finished steps clickable. */
+  onStepClick?: (index: number) => void;
+}) {
   return (
     <nav aria-label="Progress">
       <ol className="flex items-center gap-2">
         {steps.map((step, index) => {
           const done = index < current;
           const isCurrent = index === current;
-          return (
-            <li key={step.id} className="min-w-0 flex-1" aria-current={isCurrent ? "step" : undefined}>
+          const pill = (
               <span
                 className={cn(
                   "flex h-9 w-full items-center justify-center gap-2 rounded-lg border px-3 text-[13px] transition-colors duration-150",
@@ -648,10 +695,260 @@ export function FormSteps({ steps, current }: { steps: Array<{ id: string; label
                 {done ? <Check className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden="true" /> : <span className="tabular-nums">{index + 1}</span>}
                 <span className="truncate">{step.label}</span>
               </span>
+          );
+          return (
+            <li key={step.id} className="min-w-0 flex-1" aria-current={isCurrent ? "step" : undefined}>
+              {onStepClick && done ? (
+                <button
+                  type="button"
+                  onClick={() => onStepClick(index)}
+                  aria-label={`Back to step ${index + 1}: ${step.label}`}
+                  className="block w-full rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                >
+                  {pill}
+                </button>
+              ) : (
+                pill
+              )}
             </li>
           );
         })}
       </ol>
     </nav>
+  );
+}
+
+export interface SearchSelectOption {
+  value: string;
+  label: string;
+  /** A second, quieter line: a phone number, a breed, a balance. */
+  description?: string;
+  /** Extra words the search should match. */
+  keywords?: string;
+  disabled?: boolean;
+}
+
+/**
+ * The web's `SearchSelect`: a dropdown for long lists. Click to open, type to
+ * narrow the list, arrow keys and Enter to pick.
+ */
+export function SearchSelect({
+  label,
+  hint,
+  error,
+  required,
+  optional,
+  options,
+  value,
+  onChange,
+  placeholder = "Select...",
+  searchPlaceholder = "Search",
+  emptyText = "Nothing matches",
+  disabled = false,
+  searchThreshold = 7,
+}: {
+  label: string;
+  hint?: string;
+  error?: string | null;
+  required?: boolean;
+  optional?: boolean;
+  options: SearchSelectOption[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  /** Shown when nothing matches the search. */
+  emptyText?: string;
+  disabled?: boolean;
+  /** The search box appears once the list is longer than this. */
+  searchThreshold?: number;
+}) {
+  const id = useId();
+  const listId = `${id}-list`;
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const selected = options.find((option) => option.value === value) ?? null;
+  const showSearch = options.length > searchThreshold;
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return options;
+    return options.filter((option) =>
+      `${option.label} ${option.description ?? ""} ${option.keywords ?? ""}`.toLowerCase().includes(term),
+    );
+  }, [options, query]);
+
+  const close = useCallback((returnFocus: boolean) => {
+    setOpen(false);
+    setQuery("");
+    if (returnFocus) triggerRef.current?.focus();
+  }, []);
+
+  /** Open on the chosen option, as the web does. */
+  const show = () => {
+    setActiveIndex(Math.max(0, options.findIndex((option) => option.value === value)));
+    setOpen(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) close(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open, close]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (showSearch) searchRef.current?.focus();
+    else listRef.current?.focus();
+  }, [open, showSearch]);
+
+  useEffect(() => {
+    if (!open) return;
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${activeIndex}"]`)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeIndex]);
+
+  const pick = (option: SearchSelectOption) => {
+    if (option.disabled) return;
+    onChange(option.value);
+    close(true);
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === "Escape") {
+      // Only the list closes, not the dialog around it (which listens on window).
+      event.preventDefault();
+      event.nativeEvent.stopImmediatePropagation();
+      event.stopPropagation();
+      close(true);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((index) => Math.min(index + 1, filtered.length - 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      // Enter also confirms a word typed with an input method editor.
+      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      const option = filtered[activeIndex];
+      if (option) pick(option);
+    } else if (event.key === "Tab") {
+      close(false);
+    }
+  };
+
+  return (
+    <FieldShell id={id} label={label} hint={hint} error={error} required={required} optional={optional}>
+      <div ref={rootRef} className="relative">
+        <button
+          ref={triggerRef}
+          id={id}
+          type="button"
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-invalid={error ? true : undefined}
+          disabled={disabled}
+          onClick={() => (open ? close(false) : show())}
+          onKeyDown={(event) => {
+            if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+              event.preventDefault();
+              show();
+            }
+          }}
+          className={cn(
+            fieldStyles.control,
+            error && fieldStyles.controlInvalid,
+            "flex items-center justify-between gap-2 text-left",
+          )}
+        >
+          <span className={cn("truncate", !selected && "text-fg-3")}>{selected?.label ?? placeholder}</span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-fg-3" strokeWidth={1.75} aria-hidden="true" />
+        </button>
+
+        {open ? (
+          <div
+            className="absolute left-0 right-0 z-50 mt-1.5 overflow-hidden rounded-xl border border-fg/[0.14] bg-raised shadow-[0_8px_24px_var(--shadow)]"
+            onKeyDown={onKeyDown}
+          >
+            {showSearch ? (
+              <div className="relative border-b border-fg/[0.08]">
+                <Search
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-3"
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setActiveIndex(0);
+                  }}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  aria-controls={listId}
+                  autoComplete="off"
+                  className="h-12 w-full bg-transparent pl-10 pr-3.5 text-base text-fg placeholder:text-fg-3 focus:outline-none"
+                />
+              </div>
+            ) : null}
+            <div
+              ref={listRef}
+              id={listId}
+              role="listbox"
+              aria-label={label}
+              tabIndex={-1}
+              className="custom-scrollbar max-h-64 overflow-y-auto overscroll-contain p-1 focus:outline-none"
+            >
+              {filtered.length === 0 ? (
+                <p className="px-3 py-3 text-sm text-fg-3">{emptyText}</p>
+              ) : (
+                filtered.map((option, index) => {
+                  const isSelected = option.value === value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="option"
+                      data-index={index}
+                      aria-selected={isSelected}
+                      disabled={option.disabled}
+                      tabIndex={-1}
+                      onClick={() => pick(option)}
+                      onMouseMove={() => setActiveIndex(index)}
+                      className={cn(
+                        "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-base text-fg transition-colors duration-100 disabled:cursor-not-allowed disabled:opacity-50",
+                        index === activeIndex && "bg-fg/[0.08]",
+                        isSelected && "font-semibold",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{option.label}</span>
+                        {option.description ? (
+                          <span className="block truncate text-[13px] font-normal leading-5 text-fg-3">{option.description}</span>
+                        ) : null}
+                      </span>
+                      {isSelected ? <Check className="h-4 w-4 shrink-0 text-accent" strokeWidth={2.25} aria-hidden="true" /> : null}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </FieldShell>
   );
 }

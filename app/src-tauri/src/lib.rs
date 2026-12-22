@@ -21,6 +21,7 @@ const DB_FILE: &str = "poultry-ledger.sqlite";
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -95,6 +96,12 @@ pub fn run() {
             commands::ledger_delete,
             commands::batch_financials,
             commands::health_item_cost,
+            commands::sales_data,
+            commands::order_create,
+            commands::order_status,
+            commands::payment_record,
+            commands::invoice_save,
+            commands::whatsapp_open,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Poultry Ledger");

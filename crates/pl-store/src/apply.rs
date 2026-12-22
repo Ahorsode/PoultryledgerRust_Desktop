@@ -4,6 +4,7 @@
 
 use crate::apply_finance as fin;
 use crate::apply_inventory as inv;
+use crate::apply_sales as sales;
 use crate::health;
 use pl_domain::access::AuthContext;
 use pl_domain::eggs::{self, EggCreateArgs, EggDeleteArgs, EggUpdateArgs};
@@ -109,6 +110,9 @@ pub fn apply(tx: &Transaction<'_>, ctx: &AuthContext, m: Mutation) -> Result<Mut
         Mutation::HealthExpenseRepair(a) => {
             Mutation::HealthExpenseRepair(fin::health_expense_repair(tx, ctx, a)?)
         }
+        Mutation::OrderCreate(a) => Mutation::OrderCreate(sales::order_create(tx, ctx, a)?),
+        Mutation::OrderStatus(a) => Mutation::OrderStatus(sales::order_status(tx, ctx, a)?),
+        Mutation::PaymentRecord(a) => Mutation::PaymentRecord(sales::payment_record(tx, ctx, a)?),
     })
 }
 

@@ -20,6 +20,7 @@ use crate::mortality::{
     HealthEventArgs, IsolationDeathArgs, IsolationReturnArgs, IsolationRoomArgs,
 };
 use crate::partner::PartnerCreateArgs;
+use crate::sale::{OrderCreateArgs, OrderStatusArgs, PaymentRecordArgs};
 use crate::weight::WeightLogArgs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +96,12 @@ pub enum Mutation {
     HealthItemCost(HealthItemCostArgs),
     #[serde(rename = "health_stock_expense.repair")]
     HealthExpenseRepair(HealthExpenseRepairArgs),
+    #[serde(rename = "order.create")]
+    OrderCreate(OrderCreateArgs),
+    #[serde(rename = "order.status")]
+    OrderStatus(OrderStatusArgs),
+    #[serde(rename = "payment.record")]
+    PaymentRecord(PaymentRecordArgs),
 }
 
 impl Mutation {
@@ -135,6 +142,9 @@ impl Mutation {
             Mutation::BatchFinancials(_) => "batch.financials",
             Mutation::HealthItemCost(_) => "health_item.cost",
             Mutation::HealthExpenseRepair(_) => "health_stock_expense.repair",
+            Mutation::OrderCreate(_) => "order.create",
+            Mutation::OrderStatus(_) => "order.status",
+            Mutation::PaymentRecord(_) => "payment.record",
         }
     }
 

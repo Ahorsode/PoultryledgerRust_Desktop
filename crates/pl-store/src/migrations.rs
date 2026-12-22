@@ -13,6 +13,7 @@ pub(crate) fn migrations() -> Migrations<'static> {
         M::up(V6_HEALTH),
         M::up(V7_COMMERCE),
         M::up(V8_LEDGER),
+        M::up(V9_SALES),
     ])
 }
 
@@ -521,4 +522,30 @@ CREATE TABLE audit_logs (
 );
 CREATE INDEX audit_logs_farm ON audit_logs (farm_id, created_at);
 CREATE INDEX audit_logs_user ON audit_logs (user_id);
+"#;
+
+/// P4: the farm's sales settings, and which flocks' eggs each sale took.
+const V9_SALES: &str = r#"
+CREATE TABLE sales_settings (
+    id                      TEXT PRIMARY KEY,
+    farm_id                 TEXT NOT NULL UNIQUE REFERENCES farms (id) ON DELETE CASCADE,
+    allow_batch_override    INTEGER NOT NULL DEFAULT 0,
+    allow_worker_discounts  INTEGER NOT NULL DEFAULT 0,
+    default_discount_type   TEXT NOT NULL DEFAULT 'item',
+    created_at              TEXT NOT NULL,
+    updated_at              TEXT NOT NULL
+);
+
+CREATE TABLE order_item_batch_allocations (
+    id              TEXT PRIMARY KEY,
+    order_item_id   TEXT NOT NULL REFERENCES order_items (id) ON DELETE CASCADE,
+    batch_id        TEXT NOT NULL REFERENCES batches (id),
+    farm_id         TEXT NOT NULL REFERENCES farms (id),
+    eggs_used       INTEGER NOT NULL,
+    revenue_amount  TEXT NOT NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX order_item_batch_allocations_item ON order_item_batch_allocations (order_item_id);
+CREATE INDEX order_item_batch_allocations_batch ON order_item_batch_allocations (batch_id, farm_id);
 "#;

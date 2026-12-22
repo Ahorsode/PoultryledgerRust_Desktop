@@ -31,6 +31,8 @@ import type { IsolationRoomView } from "../bindings/IsolationRoomView";
 import type { LivestockCatalog } from "../bindings/LivestockCatalog";
 import type { MortalityLogView } from "../bindings/MortalityLogView";
 import type { MortalityReason } from "../bindings/MortalityReason";
+import type { OrderInput } from "../bindings/OrderInput";
+import type { SalesPageView } from "../bindings/SalesPageView";
 import type { Saved } from "../bindings/Saved";
 import type { Session } from "../bindings/Session";
 import type { SyncStatus } from "../bindings/SyncStatus";
@@ -117,4 +119,13 @@ export const api = {
   ledgerDelete: (id: string, reason: string) => invoke<void>("ledger_delete", { id, reason }),
   batchFinancials: (input: BatchFinancialsInput) => invoke<void>("batch_financials", { input }),
   healthItemCost: (inventoryId: string, costPerUnit: string) => invoke<void>("health_item_cost", { inventoryId, costPerUnit }),
+
+  salesData: () => invoke<SalesPageView>("sales_data"),
+  orderCreate: (input: OrderInput) => invoke<Saved>("order_create", { input }),
+  orderStatus: (id: string, status: string) => invoke<void>("order_status", { id, status }),
+  paymentRecord: (input: { customerId: string; orderId: string; amount: string; paymentDate: string }) =>
+    invoke<void>("payment_record", input),
+  /** Saves a PDF to the Downloads folder; returns its path. */
+  invoiceSave: (fileName: string, data: Uint8Array) => invoke<string>("invoice_save", { fileName, data: Array.from(data) }),
+  whatsappOpen: (url: string) => invoke<void>("whatsapp_open", { url }),
 };

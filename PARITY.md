@@ -11,7 +11,7 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 |---|---|---|---|---|
 | `/dashboard` (executive dashboard) | P5 | 4ef981a | todo | |
 | `/dashboard/houses` | P2 | 4ef981a | in progress | offline add/edit/delete done (owner/manager rule, FK refusal, copy); sync waits on the server decision |
-| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick), Manage button and double-click to manage; not yet: quick sell (P4), batch reports button, financial setup after add |
+| `/dashboard/flocks` | P2 | 4ef981a | in progress | register, lifecycle + species filters, head-count bar, add (incl. first-house step), edit (count sync, status, growth target), delete with reason + delete log, log mortality (died / sick), Manage button and double-click to manage; quick sell opens Sales on the flock; not yet: batch reports button, financial setup after add |
 | `/dashboard/flocks/[id]` | P3 | f120852 | in progress | header (breadcrumbs, head count), quick log (weight, feed, eggs, deaths / sick), age / FCR / mortality / stock cards, egg and mortality charts, health schedule panel, batch details, recent activity, logs history (feed, mortality, eggs, weight, health); not yet: finance strip, finance and sales charts, revenue / expense breakdowns, initial investment, Sale and Expense quick logs, Sales / Expenses history filters (P4), report generator (reports phase), plan gate `BATCH_DETAILS` (no plan offline); feed picker is a plain list, not a search box |
 | `/dashboard/flocks/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/feed` | P3 | f120852 | done | log / edit / delete feedings from stock or a mix, feed mixes, FCR, active mixes, inventory check, ingredient usage, history; "Add feed stock" goes to the stock screen |
@@ -24,8 +24,8 @@ To refresh: `git -C ../poultry-pms log --oneline 4ef981a..HEAD -- src prisma`, t
 | `/dashboard/climate` | P3 | f120852 | n/a | the web route only redirects to `/dashboard/houses` and is not in the navigation; the houses page shows no climate readings, so there is nothing more to port |
 | `/dashboard/inventory` | P4 | 4ef981a | done | in stock / used up, egg stock by active layer flock, counts, tables by type; add (supplier, paid in full / part / not, purchase expense, supplier balance), edit, delete with reason, add a supplier from the form; no narrow-screen card list, `?quick=add` waits for the dashboard (P5) |
 | `/dashboard/inventory/[id]` | P4 | 4ef981a | done | stock left, recorded usage, each feeding or scheduled dose with its flock |
-| `/dashboard/sales` | P4 | 4ef981a | todo | + sales settings |
-| `/dashboard/sales/[id]` | P4 | 4ef981a | todo | |
+| `/dashboard/sales` | P4 | 4ef981a | done | figures, 50 newest orders, top customers; two-step sale form (eggs oldest first or from one flock, birds, other items; line and sale discounts, free crates; cash / MoMo / bank / credit; hand over now or later; add a customer from the form), record payment, complete, cancel, invoice PDF (saved to Downloads) and WhatsApp Web; reads sales settings (the screen to change them is P6); no narrow-screen card list, `?quick=sell` waits for the dashboard (P5) |
+| `/dashboard/sales/[id]` | P5 | 4ef981a | todo | shows the old `sales` table, which nothing on the web writes any more; only sales analytics links to it, so it moves with analytics |
 | `/dashboard/sales/analytics` | P5 | 4ef981a | todo | |
 | `/dashboard/sales/customers` | P4 | 4ef981a | done | totals, cards (call / profile dialogs), add with the folded address and old balance; no back arrow (dashboard is P5), no "Call now" link and no CRM plan gate offline |
 | `/dashboard/sales/customers/[id]/statement` | P4 | 4ef981a | done | orders newest first with items and discounts; PDF button disabled as on the web |
