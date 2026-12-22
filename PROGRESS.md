@@ -169,7 +169,7 @@ option that changes neither the web app nor the live database: the offline core.
   - Egg and feed analytics leave out deleted records, as their main pages do.
 - **The dashboard counts deleted and cancelled records.** Deleted flocks still marked active appear under
   "Active units" and "Live animals"; deleted eggs and deaths, and cancelled or deleted orders, are in the
-  totals. The desktop copies this so both apps show the same numbers.
+  totals. **Decided by the owner on 2026-12-22: keep matching the web.** Change it here only if the web changes.
 - **The profit trend is always +100% or 0%** in the farm summary: the web compares with the week before but
   only reads the last 7 days. The desktop copies this.
 - **Medication alerts never wait.** Every pending medication shows as "due", however far off, while
